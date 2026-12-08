@@ -2,10 +2,11 @@ package com.yamstack.viim.data.room
 
 import com.yamstack.viim.core.LocationSample
 import com.yamstack.viim.core.VehicleType
+import com.yamstack.viim.trip.TripDetectionJournal
 import java.util.UUID
 
 /** Room transactions mirror the candidate, active and terminal journal operations. */
-class ActiveTripJournal(private val db: ViimDatabase, private val now: () -> Long = System::currentTimeMillis) {
+class ActiveTripJournal(private val db: ViimDatabase, private val now: () -> Long = System::currentTimeMillis) : TripDetectionJournal {
     private val dao get() = db.activeTripDraftDao()
     fun activeDrafts() = dao.drafts()
     fun captureOutcomes() = dao.allOutcomes()
@@ -13,7 +14,7 @@ class ActiveTripJournal(private val db: ViimDatabase, private val now: () -> Lon
         LocationSample(it.timestampMs, it.latitude, it.longitude, it.speedKmh, it.horizontalAccuracyMeters.toFloat(),
             it.speedAccuracyMetersPerSecond?.toFloat(), it.receivedAtMs, it.altitudeMeters, it.verticalAccuracyMeters)
     }
-    fun saveCandidate(id: String, vehicle: VehicleType, samples: List<LocationSample>, distanceMeters: Double) {
+    override fun saveCandidate(id: String, vehicle: VehicleType, samples: List<LocationSample>, distanceMeters: Double) {
         val first = samples.firstOrNull() ?: return
         val last = samples.last()
         db.runInTransaction {
@@ -23,14 +24,14 @@ class ActiveTripJournal(private val db: ViimDatabase, private val now: () -> Lon
             replaceSamples(id, samples)
         }
     }
-    fun startTrip(draft: ActiveTripDraftEntity, samples: List<LocationSample>) {
+    override fun startTrip(draft: ActiveTripDraftEntity, samples: List<LocationSample>) {
         db.runInTransaction {
             val created = dao.draft(draft.id)?.createdAtMs ?: now()
             dao.saveDraft(draft.copy(createdAtMs = created, phase = "active"))
             replaceSamples(draft.id, samples)
         }
     }
-    fun appendSample(draft: ActiveTripDraftEntity, sample: LocationSample) {
+    override fun appendSample(draft: ActiveTripDraftEntity, sample: LocationSample) {
         db.runInTransaction {
             val created = dao.draft(draft.id)?.createdAtMs ?: now()
             dao.saveDraft(draft.copy(createdAtMs = created, phase = "active"))
@@ -43,8 +44,8 @@ class ActiveTripJournal(private val db: ViimDatabase, private val now: () -> Lon
             dao.saveDraft(draft.copy(createdAtMs = created, phase = "active"))
         }
     }
-    fun deleteTrip(id: String) { db.runInTransaction { dao.deleteSamples(id); dao.deleteDraft(id) } }
-    fun finalizeTrip(tripId: String, status: String, reason: String, source: String, sampleCount: Int) {
+    override fun deleteTrip(id: String) { db.runInTransaction { dao.deleteSamples(id); dao.deleteDraft(id) } }
+    override fun finalizeTrip(tripId: String, status: String, reason: String, source: String, sampleCount: Int) {
         db.runInTransaction {
             val id = dao.outcomes(tripId).firstOrNull()?.id ?: UUID.randomUUID().toString()
             dao.addOutcome(TripCaptureOutcomeEntity(id, tripId, now(), status, reason, source, sampleCount))

@@ -2,7 +2,7 @@ package com.yamstack.viim.core
 
 import kotlin.math.*
 
-enum class QualityConfidence { RELIABLE, PARTIAL, NEEDS_REVIEW, REJECTED }
+enum class QualityConfidence { RELIABLE, PARTIAL, NEEDS_REVIEW, REJECTED; companion object }
 enum class QualityReason { COMPLETE, TRIP_TOO_SHORT, GPS_INSUFFICIENT, GPS_ACCURACY_TOO_LOW, GPS_COVERAGE_INCOMPLETE, IMPOSSIBLE_SPEED, TOO_MANY_REJECTED_SEGMENTS }
 data class QualityAssessment(
     val score: Int, val confidence: QualityConfidence, val reasons: List<QualityReason>,
