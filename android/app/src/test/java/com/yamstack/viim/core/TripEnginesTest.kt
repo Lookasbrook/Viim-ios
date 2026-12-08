@@ -24,9 +24,8 @@ class TripEnginesTest {
         assertEquals(TripRole.CONDUCTEUR, TripRole.fromStorage("conducteur"))
     }
 
-    @Test fun `la vitesse excessive diminue le score`() {
-        val scores = ScoreEngine.scores(listOf(sample(0, 12.37, -1.52, 115.0)), VehicleType.MOTO)
-        assertNotNull(scores.speed)
-        assertTrue(scores.speed!! < 100)
+    @Test fun `un point isole ne produit pas de score`() {
+        val scores = ScoreEngine.scores(listOf(sample(0, 12.37, -1.52, 115.0)), VehicleType.MOTO, 0, 60_000)
+        assertNull(scores.speed)
     }
 }

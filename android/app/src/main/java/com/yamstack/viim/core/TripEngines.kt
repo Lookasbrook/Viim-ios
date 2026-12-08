@@ -37,18 +37,40 @@ object TripQualityEngine {
     }
 }
 
+/** Score vitesse : couverture temporelle iOS build 52. Les autres critères restent indisponibles. */
 object ScoreEngine {
-    const val version = "score-speed-fluidity-eco-v3"
+    const val version = "score-speed-fluidity-eco-v6-coverage"
+    const val minimumTemporalCoverageRatio = 0.80
 
-    fun scores(samples: List<LocationSample>, vehicle: VehicleType): TripScores {
-        val speeds = samples.filter {
-            it.speedKmh.isFinite() && it.speedKmh >= 0 && it.speedKmh <= vehicle.maximumReasonableSpeedKmh &&
-                it.horizontalAccuracyMeters <= TripQualityEngine.maximumSpeedAccuracyMeters &&
-                (it.speedAccuracyMetersPerSecond ?: Float.MAX_VALUE) <= TripQualityEngine.maximumReportedSpeedAccuracy
-        }.map { it.speedKmh }
-        if (speeds.isEmpty()) return TripScores.unavailable
-        val excess = max(0.0, (speeds.max() - (vehicle.speedLimitKmh ?: 35.0) - 5.0))
-        val speed = (100 - (excess * 2.5).roundToInt()).coerceIn(0, 100)
+    fun scores(samples: List<LocationSample>, vehicle: VehicleType, startMs: Long, endMs: Long): TripScores {
+        val duration = (endMs.toDouble() - startMs.toDouble()) / 1000.0
+        if (!duration.isFinite() || duration <= 0) return TripScores.unavailable
+        val valid = samples.filter {
+            it.timestampMs in startMs..endMs &&
+                it.speedKmh.isFinite() && it.speedKmh >= 0 && it.speedKmh <= vehicle.maximumReasonableSpeedKmh &&
+                it.horizontalAccuracyMeters in 0f..TripQualityEngine.maximumSpeedAccuracyMeters &&
+                it.speedAccuracyMetersPerSecond != null && it.speedAccuracyMetersPerSecond in 0f..TripQualityEngine.maximumReportedSpeedAccuracy
+        }.sortedBy { it.timestampMs }
+        if (valid.size < 2) return TripScores.unavailable
+        var analyzed = 0.0
+        var overspeed = 0.0
+        var excessIntegral = 0.0
+        val threshold = (vehicle.speedLimitKmh ?: 35.0) + 5.0
+        valid.zipWithNext().forEach { (previous, current) ->
+            val interval = (current.timestampMs.toDouble() - previous.timestampMs.toDouble()) / 1000.0
+            val receiptInterval = (current.receivedAtMs.toDouble() - previous.receivedAtMs.toDouble()) / 1000.0
+            if (interval !in 0.4..30.0 || receiptInterval !in 0.0..30.0) return@forEach
+            val averageSpeed = (previous.speedKmh + current.speedKmh) / 2
+            analyzed += interval
+            if (averageSpeed > threshold) {
+                overspeed += interval
+                excessIntegral += (averageSpeed - threshold) * interval
+            }
+        }
+        if (analyzed / duration < minimumTemporalCoverageRatio) return TripScores.unavailable
+        val meanExcess = if (overspeed > 0) excessIntegral / overspeed else 0.0
+        val severity = (meanExcess / 12.0).coerceIn(0.6, 1.8)
+        val speed = (100 - (overspeed / analyzed * 100 * severity).roundToInt()).coerceIn(0, 100)
         return TripScores(global = speed, speed = speed, fluidity = null, vigilance = null, eco = null)
     }
 }
