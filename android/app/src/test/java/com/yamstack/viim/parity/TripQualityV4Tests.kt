@@ -42,4 +42,23 @@ class TripQualityV4Tests {
         val r = TripQualityV4.evaluate(0, 10_800_000, moving + last.copy(timestampMs = 10_800_000, receivedAtMs = 10_800_000, speedKmh = 0.0), VehicleType.MOTO)
         assertEquals(600, r.activeDurationSec); assertEquals(10_200, r.stationaryTailSec); assertEquals(QualityConfidence.RELIABLE, r.confidence)
     }
+    @Test fun impossibleGpsJumpAndRejectedRatioAreReported() {
+        val samples = listOf(sample(0, 12.3714, -1.5197, 10.0), sample(120_000, 12.3724, -1.5187, 10.0),
+            sample(130_000, 13.3724, -1.5187, 10.0), sample(240_000, 12.3734, -1.5177, 10.0),
+            sample(250_000, 13.3744, -1.5167, 10.0), sample(360_000, 12.3744, -1.5157, 10.0))
+        val result = TripQualityV4.evaluate(0, 600_000, samples, VehicleType.MOTO)
+        assertEquals(2, result.rejectedSegments)
+        assertTrue(QualityReason.IMPOSSIBLE_SPEED in result.reasons)
+        assertTrue(QualityReason.TOO_MANY_REJECTED_SEGMENTS in result.reasons)
+        assertFalse(result.shouldPersist)
+    }
+    @Test fun longTripWithFewRejectedSegmentsRemainsPersistable() {
+        val prefix = (0..25).map { i -> sample(i * 60_000L, 12.3714 + i * .0001, -1.5197 + i * .0001, 10.0) }
+        val glitch = sample(26 * 60_000L, 13.3714, -1.5197, 10.0)
+        val suffix = (26..50).map { i -> sample((i + 1) * 60_000L, 12.3714 + i * .0001, -1.5197 + i * .0001, 10.0) }
+        val result = TripQualityV4.evaluate(0, 3_600_000, prefix + glitch + suffix, VehicleType.MOTO)
+        assertEquals(1, result.rejectedSegments)
+        assertFalse(QualityReason.TOO_MANY_REJECTED_SEGMENTS in result.reasons)
+        assertTrue(result.shouldPersist)
+    }
 }
