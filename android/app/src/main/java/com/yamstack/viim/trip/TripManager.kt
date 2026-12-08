@@ -130,14 +130,7 @@ class TripManager(
         const val minimumValidRoutePoints = 2
 
         /** Portage de `TripMetricsCalculator.persistabilityMetric` : null si persistable, sinon le code. */
-        fun persistabilityReason(trip: CompletedDetectedTrip, samples: List<LocationSample>, vehicle: VehicleType): String? {
-            if (trip.durationMs < minimumPersistedTripDurationMs) return "tripTooShort"
-            val valid = TripDistanceCalculator.validSamples(samples)
-            if (valid.size < minimumValidRoutePoints) return "gpsInsufficient"
-            val analysis = TripDistanceCalculator.analyze(valid, vehicle)
-            if (analysis.validSegments == 0) return if (analysis.rejectedSegments > 0) "impossibleSpeed" else "gpsInsufficient"
-            if (analysis.distanceMeters < minimumPersistedTripDistanceMeters) return "tripTooShort"
-            return null
-        }
+        fun persistabilityReason(trip: CompletedDetectedTrip, samples: List<LocationSample>, vehicle: VehicleType): String? =
+            TripMetricsCalculator.persistabilityMetric(trip, samples, vehicle).takeIf { it.value != true }?.reasonCode?.key
     }
 }

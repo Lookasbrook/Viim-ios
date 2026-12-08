@@ -82,7 +82,8 @@ fun TripDetailScreen(trip: StoredTrip, onBack: () -> Unit) {
             InfoRow(stringResource(R.string.trip_detail_end), ViimFormat.time(trip.endMs))
             if (trip.isTrustedForDisplay) {
                 InfoRow(stringResource(R.string.trip_detail_avgSpeed), ViimFormat.speed(context, trip.avgSpeedKmh))
-                InfoRow(stringResource(R.string.trip_detail_maxSpeed), ViimFormat.speed(context, trip.maxSpeedKmh))
+                // Comme iOS : une vitesse max imprécise ou impossible n'est jamais affichée.
+                InfoRow(stringResource(R.string.trip_detail_maxSpeed), com.yamstack.viim.trip.TripMetricsCalculator.maxSpeedMetric(trip).value?.let { ViimFormat.speed(context, it) } ?: "--")
             }
             InfoRow(stringResource(R.string.trip_detail_points), trip.routePoints.size.toString())
         }
