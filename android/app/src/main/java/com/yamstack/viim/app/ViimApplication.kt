@@ -40,6 +40,14 @@ class ViimGraph(private val context: Context) {
     /** Les écritures Room de la détection restent hors du thread principal, dans l'ordre d'arrivée. */
     val io = Executors.newSingleThreadExecutor { Thread(it, "viim-trips") }
     val detector by lazy { TripDetector(journal, { completed -> recorder.persistCompletedTrip(completed) }) }
+    private val safetyDir get() = context.noBackupFilesDir
+    val collisionShadowJournal by lazy { com.yamstack.viim.safety.CollisionShadowJournal(java.io.File(safetyDir, "ViimCollisionShadow.json")) }
+    val collisionReviewJournal by lazy { com.yamstack.viim.safety.CollisionShadowReviewJournal(java.io.File(safetyDir, "ViimCollisionShadowReviews.json")) }
+    val collisionCoverageJournal by lazy { com.yamstack.viim.safety.CollisionShadowCoverageJournal(java.io.File(safetyDir, "ViimCollisionShadowCoverage.json")) }
+    /** Observation seule : aucune alerte, aucun réseau (miroir de `CollisionShadowMonitor`). */
+    val collisionShadowMonitor by lazy { com.yamstack.viim.safety.CollisionShadowMonitor(context.applicationContext, collisionShadowJournal, collisionCoverageJournal) }
+    /** Boîte de réception collision durable, sans source, notification ni transport (comme le build iOS). */
+    val collisionEventCoordinator by lazy { com.yamstack.viim.safety.CollisionEventCoordinator(com.yamstack.viim.safety.CollisionEventJournal(java.io.File(safetyDir, "ViimCollisionEventInbox.json"))) }
     val profiles = ProfileStore(context.getSharedPreferences("viim_profile", Context.MODE_PRIVATE))
     val vault by lazy { SecureVault.create(context) }
     val backend by lazy { BackendAPIClient() }
@@ -58,6 +66,7 @@ class ViimApplication : Application() {
         graph.io.execute {
             configure(graph.profiles.profile.value, graph.profiles.fuelSettings.value)
             graph.recorder.recoverActiveTrips()
+            graph.collisionEventCoordinator.restore()
         }
         // Miroir de `TripRecorder.configure(profile:fuelSettings:)` appelé à chaque changement de profil ou de prix.
         appScope.launch {
@@ -73,6 +82,8 @@ class ViimApplication : Application() {
         profile ?: return
         graph.recorder.configure(profile, fuel)
         graph.detector.configure(profile.vehicle)
+        // Le type de véhicule doit être connu avant toute activation capteur, même en lancement de fond.
+        graph.collisionShadowMonitor.configure(profile.vehicle)
     }
 }
 

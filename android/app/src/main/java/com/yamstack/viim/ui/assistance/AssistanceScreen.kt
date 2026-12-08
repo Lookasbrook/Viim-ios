@@ -46,7 +46,7 @@ object EmergencyNumberCatalog {
     }
 }
 
-private enum class AssistanceRoute { HOME, LOCATION, CONTACTS, MEDICAL }
+private enum class AssistanceRoute { HOME, LOCATION, CONTACTS, MEDICAL, COLLISION_REVIEW }
 
 /** Portage de `AssistanceView.swift`. La collision automatique reste indisponible, comme sur iOS. */
 @Composable
@@ -58,6 +58,7 @@ fun AssistanceScreen(snapshot: ProtectionReadinessSnapshot, onContactsChanged: (
         AssistanceRoute.LOCATION -> SubScreen(stringResource(R.string.assistance_location_title), { route = AssistanceRoute.HOME }) { LocationContent() }
         AssistanceRoute.CONTACTS -> SubScreen(stringResource(R.string.assistance_contacts_title), { route = AssistanceRoute.HOME }) { ContactsContent(onContactsChanged) }
         AssistanceRoute.MEDICAL -> SubScreen(stringResource(R.string.assistance_medical_title), { route = AssistanceRoute.HOME }) { MedicalContent() }
+        AssistanceRoute.COLLISION_REVIEW -> SubScreen(stringResource(R.string.assistance_collisionCalibration_reviewTitle), { route = AssistanceRoute.HOME }) { CollisionCalibrationReviewContent() }
     }
 }
 
@@ -128,6 +129,10 @@ private fun AssistanceHome(snapshot: ProtectionReadinessSnapshot, open: (Assista
                 ViimChip(stringResource(R.string.assistance_collisionCalibration_noAlerts), ChipStyle.WARNING)
             }
             Text(stringResource(R.string.assistance_collisionCalibration_detail), fontSize = 13.sp)
+            // Comme sur iOS (#if DEBUG) : la revue des observations capteur n'existe qu'en build debug.
+            if (com.yamstack.viim.BuildConfig.DEBUG) OutlinedButton(onClick = { open(AssistanceRoute.COLLISION_REVIEW) }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.assistance_collisionCalibration_reviewAction))
+            }
         }
 
         ViimCard {

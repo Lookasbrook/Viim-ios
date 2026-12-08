@@ -66,6 +66,7 @@ class LocationTrackingService : Service() {
                     if (!wasActive && graph.detector.phase == com.yamstack.viim.trip.TripPhase.ACTIVE)
                         graph.health.record(com.yamstack.viim.diagnostics.CollectionHealthEventKind.TRIP_STARTED, received)
                     synchronized(liveState) { liveState.ingest(sample); _latestLocation.value = liveState.latestLocation }
+                    graph.collisionShadowMonitor.updateLocation(sample)
                     publishPhase()
                 }
             }
@@ -89,7 +90,7 @@ class LocationTrackingService : Service() {
             stopSelf(startId); return START_NOT_STICKY
         }
         val graph = viim
-        graph.profiles.profile.value?.let { profile -> graph.io.execute { graph.detector.configure(profile.vehicle); graph.recorder.vehicleType = profile.vehicle } }
+        graph.profiles.profile.value?.let { profile -> graph.io.execute { graph.detector.configure(profile.vehicle); graph.recorder.vehicleType = profile.vehicle }; graph.collisionShadowMonitor.configure(profile.vehicle) }
         val economy = graph.profiles.batterySavingMode
         // Mêmes réglages que iOS : 10 m / précision maximale, ou 25 m en mode économie.
         val request = LocationRequest.Builder(if (economy) Priority.PRIORITY_BALANCED_POWER_ACCURACY else Priority.PRIORITY_HIGH_ACCURACY, 1_000)
@@ -104,6 +105,7 @@ class LocationTrackingService : Service() {
         handler.removeCallbacks(failsafe)
         handler.postDelayed(failsafe, FAILSAFE_INTERVAL_MS)
         _running.value = true
+        viim.collisionShadowMonitor.setLocationCollectionActive(true)
         // START_STICKY : Android relance le service s'il est tué, comme la reprise GPS iOS.
         return START_STICKY
     }
@@ -112,6 +114,8 @@ class LocationTrackingService : Service() {
         fused.removeLocationUpdates(callback)
         handler.removeCallbacks(failsafe)
         _running.value = false
+        viim.collisionShadowMonitor.setLocationCollectionActive(false)
+        viim.collisionShadowMonitor.setActiveTrip(null)
         synchronized(liveState) { liveState.clear(); _latestLocation.value = null }
         ViimDiagnostics.log("location.monitoring.stop")
         super.onDestroy()
@@ -119,7 +123,11 @@ class LocationTrackingService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun publishPhase() { _phase.value = viim.detector.phase }
+    private fun publishPhase() {
+        val graph = viim
+        _phase.value = graph.detector.phase
+        graph.collisionShadowMonitor.setActiveTrip(graph.detector.activeTrip?.let { com.yamstack.viim.safety.CollisionShadowTripContext(it.id, it.startedAtMs) })
+    }
 
     private fun createChannel() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
