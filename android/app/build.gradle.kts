@@ -31,6 +31,7 @@ android {
 
 dependencies {
     implementation("androidx.room:room-runtime:2.8.4")
+    implementation("androidx.datastore:datastore-preferences:1.2.1")
     ksp("androidx.room:room-compiler:2.8.4")
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))
     implementation("androidx.core:core-ktx:1.16.0")
