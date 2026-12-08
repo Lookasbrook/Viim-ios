@@ -1,8 +1,8 @@
 package com.yamstack.viim.core
 
 /** Contrats miroir de `shared-data/carburant-contract-v1.json` et d’iOS. */
-enum class FuelCostState { PENDING, UNAVAILABLE, ESTIMATED, CONFIRMED }
-enum class FuelPriceEvidenceKind { ADMINISTERED_EXACT, OFFICIAL_AVERAGE, CACHED_STALE }
+enum class FuelCostState(val wireValue: String) { PENDING("pending"), UNAVAILABLE("unavailable"), ESTIMATED("estimated"), CONFIRMED("confirmed") }
+enum class FuelPriceEvidenceKind(val wireValue: String) { ADMINISTERED_EXACT("administered_exact"), OFFICIAL_AVERAGE("official_average"), CACHED_STALE("cached_stale") }
 
 enum class TripRole(val storageValue: String) {
     CONDUCTEUR("conducteur"),
@@ -10,16 +10,17 @@ enum class TripRole(val storageValue: String) {
     INCONNU("inconnu");
 
     companion object {
-        fun fromStorage(value: String?) = when (value) {
+        fun fromStorage(value: String?): TripRole? = when (value) {
             "conducteur" -> CONDUCTEUR
             "passager_transport", "passager", "bus" -> PASSAGER_TRANSPORT
-            else -> INCONNU
+            "inconnu" -> INCONNU
+            else -> null
         }
     }
 }
 
-enum class VehicleType(val storageValue: String, val speedLimitKmh: Double) {
-    MOTO("moto", 80.0), VOITURE("voiture", 100.0), VELO("velo", 35.0);
+enum class VehicleType(val storageValue: String, val speedLimitKmh: Double?, val lowPassAlpha: Double) {
+    MOTO("moto", 80.0, 0.15), VOITURE("voiture", 100.0, 0.25), VELO("velo", null, 0.20);
 
     val maximumReasonableSpeedKmh: Double
         get() = when (this) { MOTO -> 160.0; VOITURE -> 220.0; VELO -> 70.0 }
@@ -68,8 +69,28 @@ data class CarburantFeatureFlags(
     val physicalFuelModel: Boolean = false,
     val transitClassifier: Boolean = false
 ) {
+    val diagnosticSummary: String
+        get() = "gpsSessionSplit=$gpsSessionSplit physicalFuelModel=$physicalFuelModel transitClassifier=$transitClassifier"
+
     companion object {
-        /** Ces variantes ne sont jamais activées dans une build release. */
-        fun defaults(isDebug: Boolean) = if (isDebug) CarburantFeatureFlags() else CarburantFeatureFlags()
+        const val gpsSessionSplitArgument = "-viimFeature:gpsSessionSplit"
+        const val physicalFuelModelArgument = "-viimFeature:physicalFuelModel"
+        const val transitClassifierArgument = "-viimFeature:transitClassifier"
+        const val gpsSessionSplitDefaultsKey = "viim.feature.gpsSessionSplit"
+        const val physicalFuelModelDefaultsKey = "viim.feature.physicalFuelModel"
+        const val transitClassifierDefaultsKey = "viim.feature.transitClassifier"
+        val disabled = CarburantFeatureFlags()
+
+        fun resolved(arguments: List<String>, isDebug: Boolean): CarburantFeatureFlags =
+            if (!isDebug) disabled else CarburantFeatureFlags(
+                gpsSessionSplitArgument in arguments,
+                physicalFuelModelArgument in arguments,
+                transitClassifierArgument in arguments
+            )
+
+        fun clearPersistedDebugOverrides(remove: (String) -> Unit) {
+            listOf(gpsSessionSplitDefaultsKey, physicalFuelModelDefaultsKey, transitClassifierDefaultsKey)
+                .forEach { key -> remove(key); remove("$key.activatedAt") }
+        }
     }
 }

@@ -47,7 +47,7 @@ object ScoreEngine {
                 (it.speedAccuracyMetersPerSecond ?: Float.MAX_VALUE) <= TripQualityEngine.maximumReportedSpeedAccuracy
         }.map { it.speedKmh }
         if (speeds.isEmpty()) return TripScores.unavailable
-        val excess = max(0.0, (speeds.max() - vehicle.speedLimitKmh - 5.0))
+        val excess = max(0.0, (speeds.max() - (vehicle.speedLimitKmh ?: 35.0) - 5.0))
         val speed = (100 - (excess * 2.5).roundToInt()).coerceIn(0, 100)
         return TripScores(global = speed, speed = speed, fluidity = null, vigilance = null, eco = null)
     }
