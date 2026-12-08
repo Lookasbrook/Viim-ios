@@ -1,32 +1,36 @@
-# Viim Android — base reconstruite
+# Viim Android — réécriture en cours
 
-Cette base Kotlin/Jetpack Compose est une reconstruction propre de l’APK debug
-`com.yamstack.viim` version `0.1.0` retrouvé sur le Pixel 8. Elle ne copie pas
-les fichiers Java de décompilation et ne lit aucune donnée privée présente sur
-l’appareil.
+Cette version est une base de travail ; elle ne remplit pas encore la parité
+fonctionnelle avec iOS. Les écrans signalent les fonctions indisponibles. Le
+suivi réel, la synchronisation, les alertes, la carte, le profil et la plupart
+des écrans et tests iOS restent à porter. Voir [PARITY-PLAN.md](PARITY-PLAN.md).
 
-## Alignement actuel avec iOS
+Le domaine comprend les contrats carburant, la normalisation des numéros,
+le filtrage et une partie de la dynamique GPS et des scores. Un score de
+vitesse est refusé si moins de 80 % de la durée est couverte par des paires
+GPS exploitables ; les autres critères dépendent de la dynamique disponible.
+Ces calculs ne sont pas encore reliés à une collecte de trajet opérationnelle.
 
-- Navigation : Accueil, Conduite, Assistance, Prévention.
-- Domaine : types de véhicule, rôles de trajet et seuils GPS compatibles.
-- Trajet : seuil de persistance (60 s / 80 m / 2 points GPS), filtrage des
-  vitesses invraisemblables et score de vitesse `score-speed-fluidity-eco-v3`.
-- Carburant : le contrat canonique est consommé directement depuis
-  `../shared-data/carburant-contract-v1.json`.
-- Localisation : service foreground prévu, sans démarrage ni accès à la
-  position avant consentement explicite.
-
-Les anciens modules collision, Firebase, cercle de confiance, synchronisation
-et coffre médical sont volontairement hors de cette première base : ils
-nécessitent une validation sécurité/backend avant réactivation.
+Le socle Room comprend le journal de brouillons et la migration testée 1→2 ;
+il ne couvre pas encore le stockage complet des trajets ni les migrations de
+tous les modèles. Un coffre AES-256-GCM utilise Android Keystore et le dossier
+`noBackupFilesDir` pour les profils médicaux et contacts, mais n’est pas encore
+raccordé à l’interface ni validé sur un appareil physique. La détection de
+collision et les alertes automatiques restent indisponibles.
 
 ## Vérifier
 
-Avant chaque build, monter `Z Slim` puis exécuter `dev-storage-check`.
+Monter le volume `Z Slim`, configurer le SDK Android et exécuter depuis
+`android/` :
 
 ```sh
-./gradlew --project-cache-dir "/Volumes/Z Slim/Dev/Builds/Viim-ios/main/android/gradle-project-cache" :app:testDebugUnitTest :app:assembleDebug
+ANDROID_USER_HOME="/Volumes/Z Slim/Dev/Builds/Viim-ios/android-rewrite/android-user-home" \
+GRADLE_USER_HOME="/Volumes/Z Slim/Dev/Builds/Viim-ios/android-rewrite/gradle-user-home" \
+DEV_BUILDS_ROOT="/Volumes/Z Slim/Dev/Builds/Viim-ios/android-rewrite" \
+./gradlew --project-cache-dir "/Volumes/Z Slim/Dev/Builds/Viim-ios/android-rewrite/gradle-project-cache" :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 ```
 
-L’APK debug est produit sous
-`/Volumes/Z Slim/Dev/Builds/Viim-ios/main/android/app/outputs/apk/debug/app-debug.apk`.
+Les sorties sont produites sous le volume de build, notamment
+`/Volumes/Z Slim/Dev/Builds/Viim-ios/android-rewrite/Viim-ios/main/android/app/outputs/apk/debug/app-debug.apk`.
+La clé Maps, la signature de production et les essais sur appareil réel restent
+nécessaires lorsque les modules correspondants seront intégrés.
