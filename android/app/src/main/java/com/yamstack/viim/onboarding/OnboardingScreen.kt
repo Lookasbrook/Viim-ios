@@ -1,5 +1,7 @@
 package com.yamstack.viim.onboarding
 
+import androidx.compose.foundation.horizontalScroll
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -86,8 +88,28 @@ fun OnboardingScreen(onFinished: () -> Unit) {
                     Field(R.string.onboarding_vehicle_brand_label, brand) { brand = it }
                     Field(R.string.onboarding_vehicle_model_label, model) { model = it }
                     Field(R.string.onboarding_vehicle_year_label, year, KeyboardType.Number) { year = it.filter(Char::isDigit).take(4) }
+                    // Portage de `VehicleCatalogSuggestionPanel` : choisir une suggestion remplit marque et modèle.
+                    val query = listOf(brand, model).map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
+                    val suggestions = remember(vehicle, query) { com.yamstack.viim.fuel.VehicleFuelCatalog.suggestions(vehicle!!, query, 5) }
+                    val selected = remember(vehicle, brand, model) { com.yamstack.viim.fuel.VehicleFuelCatalog.canonicalSuggestion(vehicle!!, brand, model) }
+                    if (suggestions.isNotEmpty()) {
+                        Text(stringResource(R.string.onboarding_vehicle_suggestions_label), fontWeight = FontWeight.SemiBold)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            suggestions.forEach { sg ->
+                                FilterChip(selected?.id == sg.id, { vehicle = sg.vehicleType; brand = sg.brand; model = sg.model }, label = {
+                                    Column {
+                                        Text(sg.canonicalName, fontWeight = FontWeight.Bold, maxLines = 1)
+                                        Text(String.format(java.util.Locale.FRANCE, stringResource(R.string.onboarding_vehicle_suggestion_consumption), sg.litersPer100Km), fontSize = 11.sp)
+                                    }
+                                })
+                            }
+                        }
+                    }
                     Text(stringResource(R.string.onboarding_vehicle_fuelType_label), fontWeight = FontWeight.SemiBold)
                     FlowRowChips(VehicleFuelType.entries, fuel, { fuel = it }) { stringResource(it.label) }
+                }
+                if (vehicle != null && vehicle != VehicleType.VELO) com.yamstack.viim.ui.design.ViimCard {
+                    com.yamstack.viim.vehicle.VehiclePreviewCard(vehicle!!, brand, model, year)
                 }
                 if (vehicle != null) {
                     Field(R.string.onboarding_vehicle_odometer_label, odometer, KeyboardType.Number, R.string.onboarding_vehicle_odometer_placeholder) { odometer = it }

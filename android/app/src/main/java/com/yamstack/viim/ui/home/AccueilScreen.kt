@@ -68,7 +68,7 @@ fun AccueilScreen(readiness: LocationReadiness, snapshot: ProtectionReadinessSna
         // Bannière non masquable (incident 2026-08-20) : blocage système + conduite récurrente prouvée.
         if (snapshot.collectionHealth.isBackgroundCaptureStalled) CollectionStalledBanner(openSettings)
 
-        VehicleTrackingCard(profile?.vehicle, profile?.vehicleDisplayName, tripStatus(snapshot, phase), tripTone(snapshot))
+        VehicleTrackingCard(profile, tripStatus(snapshot, phase), tripTone(snapshot))
 
         ViimCard {
             Text(stringResource(readiness.headline), fontWeight = FontWeight.Bold, color = ViimColors.text)
@@ -139,17 +139,22 @@ private fun HomeHero(firstName: String?) {
 }
 
 @Composable
-private fun VehicleTrackingCard(vehicle: com.yamstack.viim.core.VehicleType?, name: String?, status: Int, tone: ChipStyle) {
+private fun VehicleTrackingCard(profile: com.yamstack.viim.profile.UserProfile?, status: Int, tone: ChipStyle) {
+    val vehicle = profile?.vehicle
+    val photo = com.yamstack.viim.vehicle.VehiclePhotoCatalog.resolve(profile)
     ViimCard {
         Text(stringResource(R.string.home_vehicle_title), fontSize = 13.sp, color = ViimColors.muted)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (vehicle != null) Icon(vehicle.icon, null, tint = vehicle.tint, modifier = Modifier.size(40.dp))
+            com.yamstack.viim.vehicle.VehiclePhotoThumbnail(vehicle ?: com.yamstack.viim.core.VehicleType.MOTO, photo)
             Column(Modifier.weight(1f)) {
-                Text(name ?: vehicle?.let { stringResource(it.titleResource) } ?: stringResource(R.string.home_vehicle_empty), fontWeight = FontWeight.Bold)
+                val name = profile?.let { p -> listOf(p.vehicleBrand, p.vehicleModel).map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ").ifEmpty { null } }
+                Text((name ?: vehicle?.let { stringResource(it.titleResource) } ?: stringResource(R.string.home_vehicle_empty)).uppercase(), fontWeight = FontWeight.Bold)
+                profile?.vehicleYear?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 12.sp, color = ViimColors.muted) }
                 Spacer(Modifier.height(4.dp))
                 ViimChip(stringResource(status), tone)
             }
         }
+        photo?.let { com.yamstack.viim.vehicle.VehiclePhotoCreditLine(it.attribution) }
     }
 }
 
