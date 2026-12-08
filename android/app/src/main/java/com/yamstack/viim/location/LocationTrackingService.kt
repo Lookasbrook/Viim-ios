@@ -50,6 +50,7 @@ class LocationTrackingService : Service() {
             if (!hasFineLocation(this@LocationTrackingService)) { ViimDiagnostics.log("location.permission.revoked"); stopSelf(); return }
             val received = System.currentTimeMillis()
             val graph = viim
+            graph.io.execute { graph.health.record(com.yamstack.viim.diagnostics.CollectionHealthEventKind.LOCATION_BATCH_RECEIVED, received) }
             result.locations.sortedBy { it.time }.forEach { location ->
                 if (!LocationValidity.isUsable(location.latitude, location.longitude,
                         if (location.hasAccuracy()) location.accuracy else null, location.time, received)) return@forEach
@@ -59,7 +60,11 @@ class LocationTrackingService : Service() {
                     if (location.hasAltitude()) location.altitude else null,
                     if (Build.VERSION.SDK_INT >= 26 && location.hasVerticalAccuracy()) location.verticalAccuracyMeters.toDouble() else -1.0)
                 graph.io.execute {
+                    val wasActive = graph.detector.phase == com.yamstack.viim.trip.TripPhase.ACTIVE
                     val sample = graph.detector.ingest(fix)
+                    graph.health.record(com.yamstack.viim.diagnostics.CollectionHealthEventKind.ACCEPTED_SAMPLE, received)
+                    if (!wasActive && graph.detector.phase == com.yamstack.viim.trip.TripPhase.ACTIVE)
+                        graph.health.record(com.yamstack.viim.diagnostics.CollectionHealthEventKind.TRIP_STARTED, received)
                     synchronized(liveState) { liveState.ingest(sample); _latestLocation.value = liveState.latestLocation }
                     publishPhase()
                 }

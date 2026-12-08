@@ -1,5 +1,7 @@
 package com.yamstack.viim.ui.home
 
+import com.yamstack.viim.diagnostics.CollectionHealthState
+
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
@@ -63,13 +65,8 @@ fun AccueilScreen(readiness: LocationReadiness, snapshot: ProtectionReadinessSna
         }
         HomeHero(profile?.firstName)
 
-        if (readiness == LocationReadiness.FOREGROUND_ONLY && phase != TripPhase.IDLE) {
-            ViimCard {
-                Text(stringResource(R.string.home_collectionStalled_title), fontWeight = FontWeight.Bold, color = ViimColors.danger)
-                Text(stringResource(R.string.home_collectionStalled_detail), fontSize = 13.sp, color = ViimColors.text)
-                TextButton(onClick = openSettings) { Text(stringResource(R.string.home_collectionStalled_action)) }
-            }
-        }
+        // Bannière non masquable (incident 2026-08-20) : blocage système + conduite récurrente prouvée.
+        if (snapshot.collectionHealth.isBackgroundCaptureStalled) CollectionStalledBanner(openSettings)
 
         VehicleTrackingCard(profile?.vehicle, profile?.vehicleDisplayName, tripStatus(snapshot, phase), tripTone(snapshot))
 
@@ -105,8 +102,8 @@ fun AccueilScreen(readiness: LocationReadiness, snapshot: ProtectionReadinessSna
 
         ViimCard {
             StatusRow(Icons.Default.LocationOn, stringResource(R.string.home_status_tripDetection), stringResource(tripStatus(snapshot, phase)), tripTone(snapshot).fg)
-            StatusRow(Icons.Default.MonitorHeart, stringResource(R.string.home_status_collectionHealth),
-                stringResource(if (trips.recentTrips.any { nowMs - it.endMs < 7 * 86_400_000L }) R.string.collection_health_recent else R.string.collection_health_awaitingEvidence), ViimColors.blue)
+            val (healthText, healthTint) = collectionHealthPresentation(snapshot.collectionHealth.state)
+            StatusRow(Icons.Default.MonitorHeart, stringResource(R.string.home_status_collectionHealth), stringResource(healthText), healthTint)
             StatusRow(Icons.Default.Warning, stringResource(R.string.home_status_collisionDetection), stringResource(R.string.home_status_collisionDetection_unavailable), ViimColors.warning)
             val (alertText, alertTint) = when (val a = snapshot.manualAlerts) {
                 ManualAlertProtection.Unavailable -> R.string.home_status_familyAlert_unavailable to ViimColors.danger
@@ -212,6 +209,35 @@ fun TripCard(trip: StoredTrip, onClick: () -> Unit) {
                     com.yamstack.viim.core.QualityConfidence.PARTIAL -> ViimChip(stringResource(R.string.home_recentTrips_partial), ChipStyle.WARNING)
                     else -> ViimChip(stringResource(R.string.home_recentTrips_needsReview), ChipStyle.DANGER)
                 }
+            }
+        }
+    }
+}
+
+/** Portage de `HomeStatusPresenter.collectionHealth`. */
+fun collectionHealthPresentation(state: CollectionHealthState): Pair<Int, androidx.compose.ui.graphics.Color> = when (state) {
+    CollectionHealthState.Unavailable -> R.string.collection_health_unavailable to ViimColors.danger
+    is CollectionHealthState.ConfigurationRequired -> state.readiness.status to
+        (if (state.readiness in setOf(LocationReadiness.PERMISSION_DENIED, LocationReadiness.PERMISSION_RESTRICTED)) ViimColors.danger else ViimColors.warning)
+    is CollectionHealthState.PersistenceAtRisk -> R.string.collection_health_persistenceRisk to ViimColors.danger
+    is CollectionHealthState.ProbableDataLoss -> R.string.collection_health_probableLoss to ViimColors.danger
+    is CollectionHealthState.ReceivingFreshSamples -> R.string.collection_health_fresh to ViimColors.success
+    is CollectionHealthState.RecentlyObserved -> R.string.collection_health_recent to ViimColors.blue
+    is CollectionHealthState.ClockUntrusted -> R.string.collection_health_clockUntrusted to ViimColors.warning
+    is CollectionHealthState.NoRecentEvidence -> R.string.collection_health_noRecentEvidence to ViimColors.warning
+    CollectionHealthState.AwaitingFirstEvidence -> R.string.collection_health_awaitingEvidence to ViimColors.blue
+}
+
+@Composable
+private fun CollectionStalledBanner(onOpenSettings: () -> Unit) {
+    Surface(onClick = onOpenSettings, color = ViimColors.danger, shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
+            Icon(Icons.Default.Warning, null, tint = androidx.compose.ui.graphics.Color.White)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.home_collectionStalled_title), fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = androidx.compose.ui.graphics.Color.White)
+                Text(stringResource(R.string.home_collectionStalled_detail), fontSize = 12.sp, color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.92f))
+                Text(stringResource(R.string.home_collectionStalled_action), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White)
             }
         }
     }

@@ -47,16 +47,28 @@ class MainActivity : ComponentActivity() {
                     val monitoring by LocationTrackingService.running.collectAsState()
                     val readiness = remember(tick) { LocationPermissionState.readiness(this, graph.profiles.locationPermissionAsked) }
                     val contacts = remember(tick) { runCatching { graph.vault.loadContacts() }.getOrNull() }
+                    val healthChanges by graph.healthJournal.changes.collectAsState()
+                    val health by produceState(com.yamstack.viim.diagnostics.CollectionHealthSnapshot.UNAVAILABLE, readiness, tick, healthChanges) {
+                        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            val stale = runCatching { graph.journal.activeDrafts().any { it.phase == "active" && com.yamstack.viim.trip.TripRecorder.isActiveDraftStale(it.lastUpdatedAtMs, System.currentTimeMillis()) } }.getOrDefault(false)
+                            graph.health.snapshot(readiness, stale)
+                        }
+                    }
                     LaunchedEffect(readiness) {
+                        // Miroir de `lastHealthReadinessEvent` : une transition, un événement.
+                        val kind = if (readiness == LocationReadiness.READY) com.yamstack.viim.diagnostics.CollectionHealthEventKind.TRACKING_READY else com.yamstack.viim.diagnostics.CollectionHealthEventKind.TRACKING_NOT_READY
+                        if (lastHealthReadiness != kind) { lastHealthReadiness = kind; graph.io.execute { graph.health.record(kind) } }
                         if (readiness != LocationReadiness.PERMISSION_DENIED && readiness != LocationReadiness.PERMISSION_NOT_DETERMINED &&
                             LocationTrackingService.hasFineLocation(this@MainActivity)) LocationTrackingService.start(this@MainActivity, "activity")
                     }
-                    val snapshot = ProtectionReadinessSnapshot.evaluate(readiness, monitoring, LocationTrackingService.hasBackgroundLocation(this@MainActivity), contacts, online)
+                    val snapshot = ProtectionReadinessSnapshot.evaluate(readiness, monitoring, LocationTrackingService.hasBackgroundLocation(this@MainActivity), contacts, online, health)
                     ViimRoot(readiness, snapshot) { tick++ }
                 }
             }
         }
     }
+
+    private var lastHealthReadiness: com.yamstack.viim.diagnostics.CollectionHealthEventKind? = null
 
     override fun onDestroy() { network?.close(); network = null; super.onDestroy() }
 }

@@ -13,6 +13,7 @@ import com.google.android.gms.location.ActivityRecognitionResult
 import com.google.android.gms.location.DetectedActivity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import com.yamstack.viim.app.viim
 
 /** Passive activity recognition; it does not start location or send data itself. */
 class MotionActivityService(private val context: Context) {
@@ -38,7 +39,12 @@ class MotionActivityReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (!ActivityRecognitionResult.hasResult(intent)) return
         val activity = ActivityRecognitionResult.extractResult(intent)?.mostProbableActivity ?: return
-        _latest.value = MotionActivityMapper.fromDetectedActivity(activity.type, activity.confidence)
+        val snapshot = MotionActivityMapper.fromDetectedActivity(activity.type, activity.confidence)
+        _latest.value = snapshot
+        // Miroir de `recordStrongMovementEvidence` : preuve forte uniquement (confiance non faible, mode du véhicule).
+        val vehicle = runCatching { context.viim.profiles.profile.value?.vehicle }.getOrNull() ?: return
+        if (MotionActivityMapper.isStrongVehicleMovementEvidence(snapshot, vehicle))
+            context.viim.health.record(com.yamstack.viim.diagnostics.CollectionHealthEventKind.MOTION_MOVEMENT_DETECTED)
     }
     companion object {
         private val _latest = MutableStateFlow<MotionActivitySnapshot?>(null)
@@ -49,6 +55,10 @@ class MotionActivityReceiver : BroadcastReceiver() {
 
 /** Android has a percentage rather than CoreMotion's qualitative confidence levels. */
 object MotionActivityMapper {
+    fun isStrongVehicleMovementEvidence(s: MotionActivitySnapshot, vehicle: com.yamstack.viim.core.VehicleType): Boolean {
+        if (s.confidence == MotionConfidence.LOW) return false
+        return if (vehicle == com.yamstack.viim.core.VehicleType.VELO) s.isCycling else s.isAutomotive
+    }
     fun fromDetectedActivity(type: Int, confidence: Int): MotionActivitySnapshot {
         val level = when { confidence < 50 -> MotionConfidence.LOW; confidence < 75 -> MotionConfidence.MEDIUM; else -> MotionConfidence.HIGH }
         return MotionActivitySnapshot(

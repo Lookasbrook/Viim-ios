@@ -81,6 +81,19 @@ private fun AssistanceHome(snapshot: ProtectionReadinessSnapshot, open: (Assista
         Text(stringResource(R.string.assistance_hero_detail), color = ViimColors.muted)
 
         ViimCard {
+            val h = snapshot.collectionHealth
+            val (healthText, healthTint) = com.yamstack.viim.ui.home.collectionHealthPresentation(h.state)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.MonitorHeart, null, tint = ViimColors.navy)
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.assistance_collectionHealth_title), fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            }
+            Text(stringResource(healthText), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = healthTint)
+            Text(stringResource(R.string.assistance_collectionHealth_summary, h.summary.acceptedSampleHeartbeatCount, h.summary.persistedTripCount,
+                h.summary.rejectedTripCount, h.summary.recoveredTripCount), fontSize = 11.sp, color = ViimColors.muted)
+        }
+
+        ViimCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.assistance_manualAlerts_title), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 ViimChip(stringResource(contactStatus(snapshot.manualAlerts)), if (snapshot.manualAlerts is ManualAlertProtection.ConfiguredUnverified) ChipStyle.NEUTRAL else ChipStyle.WARNING)

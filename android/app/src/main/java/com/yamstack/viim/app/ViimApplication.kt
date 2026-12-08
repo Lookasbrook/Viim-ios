@@ -34,7 +34,9 @@ class ViimGraph(private val context: Context) {
     val tripManager by lazy { TripManager(tripStore, fuelFillUps) }
     private val enrichmentScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
     val fuelCostEnricher by lazy { com.yamstack.viim.fuel.TripFuelCostEnricher(tripManager, com.yamstack.viim.fuel.AndroidTripEndpointLocalityResolver(context.applicationContext)) }
-    val recorder by lazy { TripRecorder(journal, tripManager, scheduleEnrichment = { requests -> enrichmentScope.launch { fuelCostEnricher.enrichPending(requests) } }) }
+    val healthJournal by lazy { com.yamstack.viim.diagnostics.CollectionHealthJournal(java.io.File(context.noBackupFilesDir, "ViimCollectionHealth.json")) }
+    val health by lazy { com.yamstack.viim.diagnostics.CollectionHealthRecorder(healthJournal) }
+    val recorder by lazy { TripRecorder(journal, tripManager, scheduleEnrichment = { requests -> enrichmentScope.launch { fuelCostEnricher.enrichPending(requests) } }, health = health) }
     /** Les écritures Room de la détection restent hors du thread principal, dans l'ordre d'arrivée. */
     val io = Executors.newSingleThreadExecutor { Thread(it, "viim-trips") }
     val detector by lazy { TripDetector(journal, { completed -> recorder.persistCompletedTrip(completed) }) }
