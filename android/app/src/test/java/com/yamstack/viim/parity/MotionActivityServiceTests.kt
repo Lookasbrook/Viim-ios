@@ -2,6 +2,7 @@ package com.yamstack.viim.parity
 
 import com.yamstack.viim.core.VehicleType
 import com.yamstack.viim.location.*
+import com.google.android.gms.location.DetectedActivity
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -40,5 +41,11 @@ class MotionActivityServiceTests {
         val s = MotionActivitySnapshot(isCycling = true, confidence = MotionConfidence.HIGH)
         assertTrue(MotionActivityRules.isStrongVehicleMovementEvidence(s, VehicleType.VELO))
         assertFalse(MotionActivityRules.isStrongVehicleMovementEvidence(s, VehicleType.MOTO))
+    }
+    @Test fun androidPercentConfidenceMapsConservatively() {
+        assertEquals(MotionConfidence.LOW, MotionActivityMapper.fromDetectedActivity(DetectedActivity.IN_VEHICLE, 49).confidence)
+        assertEquals(MotionConfidence.MEDIUM, MotionActivityMapper.fromDetectedActivity(DetectedActivity.IN_VEHICLE, 50).confidence)
+        assertEquals(MotionConfidence.HIGH, MotionActivityMapper.fromDetectedActivity(DetectedActivity.IN_VEHICLE, 75).confidence)
+        assertTrue(MotionActivityMapper.fromDetectedActivity(DetectedActivity.ON_FOOT, 80).isWalking)
     }
 }

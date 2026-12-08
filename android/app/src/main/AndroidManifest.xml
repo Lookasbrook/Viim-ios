@@ -38,6 +38,7 @@
                 <data android:scheme="viim" />
             </intent-filter>
         </activity>
+        <receiver android:name=".location.MotionActivityReceiver" android:exported="false" />
         <service
             android:name=".location.LocationTrackingService"
             android:exported="false"
