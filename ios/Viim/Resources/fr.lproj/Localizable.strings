@@ -64,6 +64,7 @@
 "status.disabled" = "Désactivé";
 "status.online" = "Connecté";
 "status.offlineReady" = "Hors ligne";
+"common.retry" = "Réessayer";
 "common.ok" = "OK";
 "common.cancel" = "Annuler";
 "common.done" = "Terminé";
@@ -378,6 +379,7 @@
 "assistance.collisionCalibration.coverage.unavailable" = "Le journal de couverture local est illisible. Aucune conclusion de fiabilité ne peut être tirée.";
 "assistance.location.title" = "Voir ma localisation";
 "assistance.location.coordinates" = "Coordonnées GPS";
+"assistance.location.accuracy %lld" = "Précision estimée : ± %lld m";
 "assistance.location.copy" = "Copier les coordonnées";
 "assistance.location.copied.title" = "Coordonnées copiées";
 "assistance.location.copied.detail" = "Les coordonnées GPS sont prêtes à être partagées.";
@@ -436,6 +438,7 @@
 "assistance.medical.saved.detail" = "La fiche médicale reste stockée dans le trousseau.";
 "assistance.medical.deleted.title" = "Fiche supprimée";
 "assistance.medical.deleted.detail" = "Aucune donnée médicale n'est conservée dans Viim.";
+"assistance.medical.loadError" = "La fiche médicale n'a pas pu être lue. Réessayez avant de la modifier pour ne pas écraser les données existantes.";
 "assistance.medical.error" = "La fiche médicale n'a pas pu être mise à jour dans le trousseau.";
 "assistance.report.title" = "Remplir un constat d'accident";
 "assistance.report.detail" = "Le constat numérique complet arrive dans la prochaine étape. Pour l'instant, gardez vos photos et notes hors ligne après un incident.";
@@ -453,6 +456,8 @@
 "assistance.hospitals.detail" = "À localiser";
 "assistance.hospitals.screen.detail" = "La recherche MapKit des hôpitaux proches sera branchée après validation terrain de la localisation.";
 "assistance.footer.publisher" = "Viim est édité par YAMSTACK TECHNOLOGIE — Ouagadougou, Burkina Faso";
+"assistance.consent.label" = "Mes contacts ont accepté de recevoir des messages WhatsApp de Viim.";
+"assistance.error.consentRequired" = "Confirmez d'abord que vos contacts ont accepté de recevoir des messages WhatsApp de Viim.";
 "assistance.test.action" = "Envoyer un test WhatsApp";
 "assistance.test.sending" = "Envoi en cours";
 "assistance.test.success.title" = "Demande de test transmise";

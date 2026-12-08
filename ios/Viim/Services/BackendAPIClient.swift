@@ -7,6 +7,8 @@ enum BackendAPIError: Error, Equatable {
     case apiStatus(statusCode: Int, code: String?)
     case network(URLError.Code)
     case transport
+    /// Envoi refusé localement : les contacts n'ont pas attesté accepter les messages WhatsApp.
+    case contactsConsentRequired
 }
 
 enum OfficialFuelPriceLookupRoute: Equatable {
@@ -98,10 +100,13 @@ final class BackendAPIClient {
         self.session = session
     }
 
-    func sendAlertTest(contact: EmergencyContact, driverName: String?) async throws {
+    func sendAlertTest(contact: EmergencyContact, driverName: String?, contactsConsent: Bool) async throws {
+        // Politique WhatsApp : aucun message sans attestation du consentement des contacts.
+        guard contactsConsent else { throw BackendAPIError.contactsConsentRequired }
         let payload = AlertTestPayload(
             driverName: driverName,
-            contact: AlertContactPayload(contact)
+            contact: AlertContactPayload(contact),
+            contactsConsent: true
         )
         try await post(payload, path: "alerts/test")
     }
@@ -109,12 +114,15 @@ final class BackendAPIClient {
     func shareLocation(
         contact: EmergencyContact,
         driverName: String?,
-        location: CLLocation
+        location: CLLocation,
+        contactsConsent: Bool
     ) async throws {
+        guard contactsConsent else { throw BackendAPIError.contactsConsentRequired }
         let payload = LocationSharePayload(
             driverName: driverName,
             contact: AlertContactPayload(contact),
-            location: AlertLocationPayload(location)
+            location: AlertLocationPayload(location),
+            contactsConsent: true
         )
         try await post(payload, path: "alerts/location-share")
     }
@@ -169,7 +177,7 @@ final class BackendAPIClient {
         }
         guard data.count <= Self.maximumFuelPriceResponseBytes,
               let responseURL = httpResponse.url,
-              Self.isTrustedFuelPriceResponseURL(responseURL),
+              Self.isTrustedAPIResponseURL(responseURL),
               httpResponse.mimeType?.lowercased() == "application/json" else {
             throw BackendAPIError.invalidResponse
         }
@@ -204,9 +212,13 @@ final class BackendAPIClient {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(payload)
 
-        let (data, response) = try await perform(request, operation: "api.post path=/v1/\(path)")
+        // Le corps contient nom, numéro et parfois position : aucune redirection n'est suivie,
+        // et seule une réponse de l'hôte Viim est acceptée.
+        let (data, response) = try await perform(request, operation: "api.post path=/v1/\(path)", delegate: RedirectRefusingDelegate.shared)
 
-        guard let httpResponse = response as? HTTPURLResponse else {
+        guard let httpResponse = response as? HTTPURLResponse,
+              let finalURL = httpResponse.url,
+              Self.isTrustedAPIResponseURL(finalURL, path: path) else {
             throw BackendAPIError.invalidResponse
         }
         guard 200..<300 ~= httpResponse.statusCode else {
@@ -216,9 +228,9 @@ final class BackendAPIClient {
         }
     }
 
-    private func perform(_ request: URLRequest, operation: String) async throws -> (Data, URLResponse) {
+    private func perform(_ request: URLRequest, operation: String, delegate: URLSessionTaskDelegate? = nil) async throws -> (Data, URLResponse) {
         do {
-            return try await session.data(for: request)
+            return try await session.data(for: request, delegate: delegate)
         } catch let urlError as URLError {
             ViimDiagnostics.log("\(operation).transport urlError=\(urlError.code.rawValue)")
             throw BackendAPIError.network(urlError.code)
@@ -235,13 +247,13 @@ final class BackendAPIClient {
             trimmed.rangeOfCharacter(from: .controlCharacters) == nil
     }
 
-    private static func isTrustedFuelPriceResponseURL(_ url: URL) -> Bool {
+    private static func isTrustedAPIResponseURL(_ url: URL, path: String = "fuel-prices/current") -> Bool {
         url.scheme?.lowercased() == "https" &&
             url.host?.lowercased() == trustedAPIHost &&
             url.port == nil &&
             url.user == nil &&
             url.password == nil &&
-            url.path == "/v1/fuel-prices/current"
+            url.path == "/v1/\(path)"
     }
 }
 
@@ -997,10 +1009,28 @@ private struct AlertLocationPayload: Encodable {
 private struct AlertTestPayload: Encodable {
     let driverName: String?
     let contact: AlertContactPayload
+    let contactsConsent: Bool
 }
 
 private struct LocationSharePayload: Encodable {
     let driverName: String?
     let contact: AlertContactPayload
     let location: AlertLocationPayload
+    let contactsConsent: Bool
+}
+
+/// Refuse toute redirection HTTP : la réponse 3xx est rendue telle quelle et traitée comme un échec.
+private final class RedirectRefusingDelegate: NSObject, URLSessionTaskDelegate {
+    static let shared = RedirectRefusingDelegate()
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        ViimDiagnostics.log("api.post.redirect.refused status=\(response.statusCode)")
+        completionHandler(nil)
+    }
 }

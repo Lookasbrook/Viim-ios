@@ -329,7 +329,10 @@ struct FuelSettings: Codable, Equatable, Hashable {
             return nil
         }
 
-        return Int((liters * pricePerLiter * currency.minorUnitScale).rounded())
+        // Un prix aberrant ne doit pas faire planter la conversion (`Int(_:)` sur infini ou hors plage).
+        let minorUnits = (liters * pricePerLiter * currency.minorUnitScale).rounded()
+        guard minorUnits.isFinite, minorUnits < Double(Int32.max) else { return nil }
+        return Int(minorUnits)
     }
 }
 
@@ -416,13 +419,15 @@ final class OnboardingStore: ObservableObject {
             validatedProfile.vehicleSpecification = nil
         }
         let encodedProfile = try JSONEncoder().encode(validatedProfile)
-        userDefaults.set(encodedProfile, forKey: Keys.profile)
 
+        // Le profil persisté vaut « inscription terminée » au relancement : il n'est écrit
+        // qu'après le succès du trousseau, sinon un échec laissait un profil sans son contact.
         if let emergencyContact {
             try secureStore.saveAll([emergencyContact])
         } else {
             try secureStore.delete()
         }
+        userDefaults.set(encodedProfile, forKey: Keys.profile)
 
         self.profile = validatedProfile
     }
@@ -613,23 +618,7 @@ final class SecureEmergencyContactStore {
     }
 
     private func write(_ data: Data, account: String) throws {
-        let deleteStatus = deleteIgnoringMissing(account: account)
-        guard deleteStatus == errSecSuccess || deleteStatus == errSecItemNotFound else {
-            throw KeychainError.unhandledStatus(deleteStatus)
-        }
-
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-            kSecValueData as String: data
-        ]
-
-        let status = SecItemAdd(query as CFDictionary, nil)
-        guard status == errSecSuccess else {
-            throw KeychainError.unhandledStatus(status)
-        }
+        try KeychainItemWriter.upsert(data, service: service, account: account)
     }
 
     private func read(account: String) throws -> Data? {

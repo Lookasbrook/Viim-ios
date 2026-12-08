@@ -163,6 +163,8 @@ struct AssistanceView: View {
     @State private var emergencyContacts: [EmergencyContact] = []
     @State private var medicalProfile: MedicalProfile?
     @State private var isSendingTest = false
+    /// Attestation : les contacts ont accepté les messages WhatsApp de Viim (exigée avant tout envoi).
+    @AppStorage("viim.contactsConsent") private var contactsConsent = false
     @State private var alertMessage: AssistanceAlertMessage?
 
     var body: some View {
@@ -206,6 +208,16 @@ struct AssistanceView: View {
                                 .font(.caption)
                                 .foregroundStyle(ViimColors.muted)
                                 .fixedSize(horizontal: false, vertical: true)
+
+                            Toggle(isOn: $contactsConsent) {
+                                Text("assistance.consent.label")
+                                    .font(.caption)
+                                    .foregroundStyle(ViimColors.text)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .tint(ViimColors.navy)
+                            .disabled(emergencyContacts.isEmpty)
+                            .accessibilityIdentifier("assistance.consent.toggle")
 
                             Button {
                                 sendTestWhatsApp()
@@ -435,6 +447,7 @@ struct AssistanceView: View {
         }
 
         isSendingTest = true
+        let consent = contactsConsent
         let contacts = emergencyContacts
         let driverName = onboardingStore.profile?.firstName
         Task { @MainActor in
@@ -445,7 +458,8 @@ struct AssistanceView: View {
                 do {
                     try await BackendAPIClient.shared.sendAlertTest(
                         contact: contact,
-                        driverName: driverName
+                        driverName: driverName,
+                        contactsConsent: consent
                     )
                     sentCount += 1
                 } catch {
@@ -473,7 +487,7 @@ struct AssistanceView: View {
             return false
         }
         if case .configuredUnverified = protectionReadinessService.snapshot.manualAlerts {
-            return !emergencyContacts.isEmpty
+            return !emergencyContacts.isEmpty && contactsConsent
         }
         return false
     }
@@ -487,6 +501,8 @@ struct AssistanceView: View {
             return "assistance.contacts.unavailable"
         case .needsCorrection:
             return "assistance.contacts.correctRequired"
+        case .configuredUnverified where !emergencyContacts.isEmpty && !contactsConsent:
+            return "assistance.error.consentRequired"
         case .notConfigured, .configuredUnverified:
             return "assistance.test.missingContact"
         }
@@ -510,7 +526,7 @@ private struct CollisionCalibrationReviewView: View {
                     } icon: {
                         Image(systemName: "exclamationmark.triangle.fill")
                     }
-                    .foregroundStyle(ViimColors.warning)
+                    .foregroundStyle(ViimColors.warningText)
                 }
 
                 CollisionCalibrationCoverageCard(
@@ -610,7 +626,7 @@ private struct CollisionCalibrationCoverageCard: View {
                 if isUnavailable {
                     Text("assistance.collisionCalibration.coverage.unavailable")
                         .font(.caption)
-                        .foregroundStyle(ViimColors.warning)
+                        .foregroundStyle(ViimColors.warningText)
                 } else if let summary, summary.sessionCount > 0 {
                     HStack(spacing: 8) {
                         CollisionCoverageMetric(
@@ -942,6 +958,7 @@ private struct AssistanceLocationView: View {
     @EnvironmentObject private var protectionReadinessService: ProtectionReadinessService
     @State private var emergencyContacts: [EmergencyContact] = []
     @State private var isSharing = false
+    @AppStorage("viim.contactsConsent") private var contactsConsent = false
     @State private var locationRequestState: AssistanceLocationRequestState = .searching
     @State private var alertMessage: AssistanceAlertMessage?
 
@@ -968,6 +985,9 @@ private struct AssistanceLocationView: View {
                             Text(coordinatesText(location))
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(ViimColors.muted)
+                            Text("assistance.location.accuracy \(Int(location.horizontalAccuracy.rounded()))")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(location.horizontalAccuracy > 100 ? ViimColors.warningText : ViimColors.muted)
                             Button {
                                 UIPasteboard.general.string = coordinatesText(location)
                                 alertMessage = AssistanceAlertMessage(titleKey: "assistance.location.copied.title", detailKey: "assistance.location.copied.detail")
@@ -1027,8 +1047,12 @@ private struct AssistanceLocationView: View {
     }
 
     private var currentLocation: CLLocation? {
+        // Précision négative = position invalide selon Core Location ; au-delà de 1 km la
+        // position n'aide pas à localiser quelqu'un sur la route.
         guard let location = locationService.latestLocation,
-              abs(Date().timeIntervalSince(location.timestamp)) <= 120 else {
+              abs(Date().timeIntervalSince(location.timestamp)) <= 120,
+              location.horizontalAccuracy >= 0,
+              location.horizontalAccuracy <= 1_000 else {
             return nil
         }
         return location
@@ -1061,6 +1085,7 @@ private struct AssistanceLocationView: View {
         }
 
         isSharing = true
+        let consent = contactsConsent
         let contacts = emergencyContacts
         let driverName = onboardingStore.profile?.firstName
         Task { @MainActor in
@@ -1072,7 +1097,8 @@ private struct AssistanceLocationView: View {
                     try await BackendAPIClient.shared.shareLocation(
                         contact: contact,
                         driverName: driverName,
-                        location: location
+                        location: location,
+                        contactsConsent: consent
                     )
                     sentCount += 1
                 } catch {
@@ -1101,7 +1127,7 @@ private struct AssistanceLocationView: View {
 
     private var canUseManualAlerts: Bool {
         if case .configuredUnverified = protectionReadinessService.snapshot.manualAlerts {
-            return !emergencyContacts.isEmpty
+            return !emergencyContacts.isEmpty && contactsConsent
         }
         return false
     }
@@ -1112,6 +1138,8 @@ private struct AssistanceLocationView: View {
             return "assistance.contacts.unavailable"
         case .needsCorrection:
             return "assistance.contacts.correctRequired"
+        case .configuredUnverified where !emergencyContacts.isEmpty && !contactsConsent:
+            return "assistance.error.consentRequired"
         case .notConfigured, .configuredUnverified:
             return "assistance.test.missingContact"
         }
@@ -1255,9 +1283,20 @@ private struct MedicalProfileView: View {
     let onChange: () -> Void
     @State private var profile: MedicalProfile = .empty
     @State private var alertMessage: AssistanceAlertMessage?
+    /// Faux tant que la lecture du trousseau n'a pas réussi : enregistrer une fiche vide
+    /// écraserait alors une fiche existante mais momentanément illisible.
+    @State private var loadSucceeded: Bool?  // nil : lecture en cours
 
     var body: some View {
         Form {
+            if loadSucceeded == false {
+                Section {
+                    Text("assistance.medical.loadError")
+                        .font(.caption)
+                        .foregroundStyle(ViimColors.red)
+                    Button("common.retry") { loadProfile() }
+                }
+            }
             Section {
                 TextField("assistance.medical.bloodType", text: $profile.bloodType)
                 TextField("assistance.medical.allergies", text: $profile.allergies)
@@ -1274,6 +1313,7 @@ private struct MedicalProfileView: View {
                 Button("assistance.medical.save") {
                     saveProfile()
                 }
+                .disabled(loadSucceeded != true)
 
                 Button("assistance.medical.delete", role: .destructive) {
                     deleteProfile()
@@ -1283,7 +1323,7 @@ private struct MedicalProfileView: View {
         .viimKeyboardDismissal()
         .navigationTitle("assistance.medical.title")
         .task {
-            profile = (try? SecureMedicalProfileStore.shared.load()) ?? .empty
+            loadProfile()
         }
         .alert(item: $alertMessage) { message in
             Alert(
@@ -1294,7 +1334,18 @@ private struct MedicalProfileView: View {
         }
     }
 
+    private func loadProfile() {
+        do {
+            profile = try SecureMedicalProfileStore.shared.load() ?? .empty
+            loadSucceeded = true
+        } catch {
+            ViimDiagnostics.log("medical.load.failed")
+            loadSucceeded = false
+        }
+    }
+
     private func saveProfile() {
+        guard loadSucceeded == true else { return }
         do {
             try SecureMedicalProfileStore.shared.save(profile)
             onChange()
@@ -1308,6 +1359,7 @@ private struct MedicalProfileView: View {
         do {
             try SecureMedicalProfileStore.shared.delete()
             profile = .empty
+            loadSucceeded = true
             onChange()
             alertMessage = AssistanceAlertMessage(titleKey: "assistance.medical.deleted.title", detailKey: "assistance.medical.deleted.detail")
         } catch {
@@ -1418,6 +1470,8 @@ private enum AssistanceAPIErrorPresenter {
             return "assistance.error.offline"
         case .network(.timedOut):
             return "assistance.error.timeout"
+        case .contactsConsentRequired:
+            return "assistance.error.consentRequired"
         default:
             return fallbackKey
         }

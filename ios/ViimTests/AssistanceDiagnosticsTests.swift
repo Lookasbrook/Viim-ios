@@ -1,4 +1,5 @@
 import Foundation
+import CoreLocation
 import XCTest
 @testable import Viim
 
@@ -52,6 +53,55 @@ final class BackendAPIClientTests: XCTestCase {
         super.tearDown()
     }
 
+    // Regression: alertes envoyées sans attestation du consentement des contacts (QA Codex 2026-12-08).
+    func testAlertsWithoutContactsConsentAreRefusedBeforeAnyRequest() async throws {
+        var requestCount = 0
+        let client = makeClient { request in
+            requestCount += 1
+            return self.httpResponse(for: request, statusCode: 202, body: "{}")
+        }
+        let contact = EmergencyContact(name: "Contact", phoneNumber: "+22670000000")
+        do {
+            try await client.sendAlertTest(contact: contact, driverName: "Guy", contactsConsent: false)
+            XCTFail("Expected contactsConsentRequired")
+        } catch let error as BackendAPIError {
+            XCTAssertEqual(error, .contactsConsentRequired)
+        }
+        do {
+            try await client.shareLocation(
+                contact: contact, driverName: "Guy",
+                location: CLLocation(latitude: 12.37, longitude: -1.52), contactsConsent: false
+            )
+            XCTFail("Expected contactsConsentRequired")
+        } catch let error as BackendAPIError {
+            XCTAssertEqual(error, .contactsConsentRequired)
+        }
+        XCTAssertEqual(requestCount, 0)
+    }
+
+    func testAlertRequestCarriesContactsConsentAttestation() async throws {
+        var body: [String: Any] = [:]
+        let client = makeClient { request in
+            body = try JSONSerialization.jsonObject(with: self.requestBodyData(request)) as? [String: Any] ?? [:]
+            return self.httpResponse(for: request, statusCode: 202, body: "{}")
+        }
+        try await client.sendAlertTest(contact: EmergencyContact(name: "Contact", phoneNumber: "+22670000000"), driverName: "Guy", contactsConsent: true)
+        XCTAssertEqual(body["contactsConsent"] as? Bool, true)
+    }
+
+    // Regression: une réponse venant d'un autre hôte (redirection) était acceptée comme succès.
+    func testAlertResponseFromUntrustedHostIsRejected() async throws {
+        let client = makeClient { request in
+            self.httpResponse(for: request, statusCode: 200, body: "{}", responseURL: URL(string: "https://evil.example.com/v1/alerts/test"))
+        }
+        do {
+            try await client.sendAlertTest(contact: EmergencyContact(name: "Contact", phoneNumber: "+22670000000"), driverName: "Guy", contactsConsent: true)
+            XCTFail("Expected invalidResponse")
+        } catch let error as BackendAPIError {
+            XCTAssertEqual(error, .invalidResponse)
+        }
+    }
+
     func testInvalidContactResponseKeepsErrorCode() async throws {
         let client = makeClient { request in
             XCTAssertEqual(request.url?.absoluteString, "https://api.burktech-ia.com/v1/alerts/test")
@@ -63,7 +113,7 @@ final class BackendAPIClientTests: XCTestCase {
         }
 
         do {
-            try await client.sendAlertTest(contact: EmergencyContact(name: "Contact", phoneNumber: "+22670000000"), driverName: "Guy")
+            try await client.sendAlertTest(contact: EmergencyContact(name: "Contact", phoneNumber: "+22670000000"), driverName: "Guy", contactsConsent: true)
             XCTFail("Expected BackendAPIError.apiStatus")
         } catch let error as BackendAPIError {
             XCTAssertEqual(error, .apiStatus(statusCode: 422, code: "invalid_contact"))
@@ -80,7 +130,7 @@ final class BackendAPIClientTests: XCTestCase {
         }
 
         do {
-            try await client.sendAlertTest(contact: EmergencyContact(name: "Contact", phoneNumber: "+22670000000"), driverName: "Guy")
+            try await client.sendAlertTest(contact: EmergencyContact(name: "Contact", phoneNumber: "+22670000000"), driverName: "Guy", contactsConsent: true)
             XCTFail("Expected BackendAPIError.apiStatus")
         } catch let error as BackendAPIError {
             XCTAssertEqual(error, .apiStatus(statusCode: 503, code: "newagent_unavailable"))
@@ -93,7 +143,7 @@ final class BackendAPIClientTests: XCTestCase {
         }
 
         do {
-            try await client.sendAlertTest(contact: EmergencyContact(name: "Contact", phoneNumber: "+22670000000"), driverName: "Guy")
+            try await client.sendAlertTest(contact: EmergencyContact(name: "Contact", phoneNumber: "+22670000000"), driverName: "Guy", contactsConsent: true)
             XCTFail("Expected BackendAPIError.network")
         } catch let error as BackendAPIError {
             XCTAssertEqual(error, .network(.notConnectedToInternet))
