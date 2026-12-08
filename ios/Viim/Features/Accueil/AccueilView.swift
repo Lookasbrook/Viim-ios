@@ -1341,7 +1341,7 @@ private struct TripDetailView: View {
                             }
                         } icon: {
                             Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(ViimColors.warning)
+                                .foregroundStyle(ViimColors.warningText)
                         }
                     }
                 }

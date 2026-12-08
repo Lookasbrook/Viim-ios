@@ -8,6 +8,8 @@ enum ViimColors {
     static let gold = Color(hex: 0xE8B932)
     static let success = Color(hex: 0x1FA363)
     static let warning = Color(hex: 0xF29B1D)
+    /// Ambre foncé pour le texte : #F29B1D sur blanc ne fait que ~2:1 (WCAG AA exige 4,5:1).
+    static let warningText = Color(hex: 0x9A5B00)
     static let danger = Color(hex: 0xD93636)
     static let background = Color(hex: 0xF2F5F8)
     static let text = Color(hex: 0x122A42)

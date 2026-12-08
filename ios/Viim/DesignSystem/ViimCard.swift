@@ -117,7 +117,7 @@ struct ViimChip: View {
         var foreground: Color {
             switch self {
             case .success: ViimColors.success
-            case .warning: ViimColors.warning
+            case .warning: ViimColors.warningText
             case .danger: ViimColors.danger
             case .neutral: ViimColors.blue
             }

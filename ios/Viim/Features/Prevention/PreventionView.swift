@@ -288,7 +288,7 @@ private struct MaintenanceCard: View {
                     // l'utilisateur chercher la section dans Profil.
                     Text("prevention.maintenance.needsOdometer")
                         .font(.caption)
-                        .foregroundStyle(ViimColors.warning)
+                        .foregroundStyle(ViimColors.warningText)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 8) {
                         TextField("prevention.maintenance.odometer.placeholder", text: $odometerText)

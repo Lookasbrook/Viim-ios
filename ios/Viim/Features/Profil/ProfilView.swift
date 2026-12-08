@@ -129,15 +129,15 @@ struct ProfilView: View {
                     } else if let settings = editorFuelSettings,
                               settings.source == .officialPublicData {
                         Text("profile.fuel.official.stale")
-                            .foregroundStyle(ViimColors.warning)
+                            .foregroundStyle(ViimColors.warningText)
                     } else if let settings = editorFuelSettings,
                               settings.source != .userProvided {
                         Text("profile.fuel.unverified")
-                            .foregroundStyle(ViimColors.warning)
+                            .foregroundStyle(ViimColors.warningText)
                     } else if let settings = editorFuelSettings,
                               !settings.canSnapshotCost(at: Date()) {
                         Text("profile.fuel.stale")
-                            .foregroundStyle(ViimColors.warning)
+                            .foregroundStyle(ViimColors.warningText)
                     }
                     if let feedbackKey {
                         Text(feedbackKey)
@@ -188,7 +188,7 @@ struct ProfilView: View {
                 )
             } else {
                 Text("profile.fuelCalibration.pending")
-                    .foregroundStyle(ViimColors.warning)
+                    .foregroundStyle(ViimColors.warningText)
             }
 
             HStack {
@@ -284,7 +284,7 @@ struct ProfilView: View {
             } else {
                 LabeledContent("profile.vehicleData.status") {
                     Text("profile.vehicleData.indicative")
-                        .foregroundStyle(ViimColors.warning)
+                        .foregroundStyle(ViimColors.warningText)
                 }
 
                 Button(action: beginVehicleVariantLookup) {
@@ -489,7 +489,8 @@ struct ProfilView: View {
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: ",", with: ".")
 
-        guard let price = Double(normalizedPrice), price.isFinite, price > 0 else {
+        // Plafond large (toutes devises, y compris XOF) : refuse les saisies aberrantes.
+        guard let price = Double(normalizedPrice), price.isFinite, price > 0, price <= 100_000 else {
             feedbackIsError = true
             feedbackKey = "profile.fuel.invalid"
             return
