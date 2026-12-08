@@ -1,5 +1,6 @@
 package com.yamstack.viim.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -9,83 +10,60 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.yamstack.viim.core.*
+import com.yamstack.viim.R
 
-private val Navy = Color(0xFF12345B)
-private val Blue = Color(0xFF1E73BE)
-private val Green = Color(0xFF207561)
-private val Red = Color(0xFFC43B3B)
+private val Navy = Color(0xFF1A3A5C)
+private val Blue = Color(0xFF2E75B6)
+private val Green = Color(0xFF217346)
+private val Red = Color(0xFFC00000)
 
 @Composable
 fun ViimTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = lightColorScheme(primary = Navy, secondary = Blue, tertiary = Green), content = content)
 }
 
-private enum class ViimTab(val label: String, val icon: @Composable () -> Unit, val tint: Color) {
-    ACCUEIL("Accueil", { Icon(Icons.Default.Home, null) }, Navy),
-    CONDUITE("Conduite", { Icon(Icons.Default.DirectionsCar, null) }, Blue),
-    ASSISTANCE("Assistance", { Icon(Icons.Default.Warning, null) }, Red),
-    PREVENTION("Prévention", { Icon(Icons.Default.Shield, null) }, Green)
+private enum class ViimTab(@StringRes val label: Int, val icon: @Composable () -> Unit, val tint: Color) {
+    ACCUEIL(R.string.tab_home, { Icon(Icons.Default.Home, null) }, Navy),
+    CONDUITE(R.string.tab_driving, { Icon(Icons.Default.DirectionsCar, null) }, Blue),
+    ASSISTANCE(R.string.tab_assistance, { Icon(Icons.Default.Warning, null) }, Red),
+    PREVENTION(R.string.tab_prevention, { Icon(Icons.Default.Shield, null) }, Green)
 }
 
 @Composable
 fun ViimRoot() {
     var tab by rememberSaveable { mutableStateOf(ViimTab.ACCUEIL) }
-    Scaffold(
-        bottomBar = {
-            NavigationBar {
-                ViimTab.entries.forEach { item ->
-                    NavigationBarItem(selected = tab == item, onClick = { tab = item }, icon = item.icon, label = { Text(item.label) })
-                }
+    Scaffold(bottomBar = {
+        NavigationBar {
+            ViimTab.entries.forEach { item ->
+                NavigationBarItem(selected = tab == item, onClick = { tab = item }, icon = item.icon,
+                    label = { Text(stringResource(item.label)) },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = item.tint, selectedTextColor = item.tint))
             }
         }
-    ) { padding ->
+    }) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             when (tab) {
-                ViimTab.ACCUEIL -> HomeScreen()
-                ViimTab.CONDUITE -> DrivingScreen()
-                ViimTab.ASSISTANCE -> AssistanceScreen()
-                ViimTab.PREVENTION -> PreventionScreen()
+                ViimTab.ACCUEIL -> Screen(R.string.tab_home, R.string.home_unavailable, Navy)
+                ViimTab.CONDUITE -> Screen(R.string.tab_driving, R.string.driving_unavailable, Blue)
+                ViimTab.ASSISTANCE -> Screen(R.string.tab_assistance, R.string.assistance_unavailable, Red, R.string.assistance_publisher)
+                ViimTab.PREVENTION -> Screen(R.string.tab_prevention, R.string.prevention_unavailable, Green)
             }
         }
     }
 }
 
-@Composable private fun Screen(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp), content = {
-        Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        content()
-    })
-}
-
-@Composable private fun HomeScreen() = Screen("Bonjour", "Votre sécurité et vos trajets, au même endroit.") {
-    StatusCard("Détection automatique", "Prête — l’autorisation GPS est demandée uniquement au démarrage du suivi.", Green)
-    StatusCard("Historique", "La reconstruction ne copie aucune donnée de l’APK installée. Les nouveaux trajets resteront locaux.", Navy)
-}
-
-@Composable private fun DrivingScreen() = Screen("Conduite", "Les scores reprennent la formule iOS : vitesse, fluidité et éco-conduite.") {
-    StatusCard("Score de conduite", "En attente d’un trajet GPS de qualité suffisante.", Blue)
-    Text("Un trajet doit durer au moins 60 s, contenir deux points GPS valides et dépasser 80 m avant d’être conservé.")
-}
-
-@Composable private fun AssistanceScreen() = Screen("Assistance", "Préparer une alerte sans exposer vos contacts ou votre dossier médical.") {
-    StatusCard("Cercle de confiance", "À réactiver quand le backend et les règles de confidentialité seront validés.", Red)
-    Text("Les coordonnées, données médicales et positions de l’ancienne application n’ont pas été lues depuis le Pixel.")
-}
-
-@Composable private fun PreventionScreen() = Screen("Prévention", "Entretien, zones à risque et informations utiles pour votre véhicule.") {
-    StatusCard("Carburant", "Contrat partagé v1 intégré : coût estimé et coût confirmé restent distincts.", Green)
-    StatusCard("Entretien", "Le module métier sera porté après la validation de la persistance Android (Room).", Navy)
-}
-
-@Composable private fun StatusCard(title: String, detail: String, color: Color) {
-    Card(colors = CardDefaults.cardColors(containerColor = color.copy(alpha = .10f))) {
-        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-            Icon(Icons.Default.CheckCircle, null, tint = color)
-            Column { Text(title, fontWeight = FontWeight.SemiBold); Text(detail, style = MaterialTheme.typography.bodyMedium) }
+@Composable
+private fun Screen(@StringRes title: Int, @StringRes detail: Int, color: Color, @StringRes footer: Int? = null) {
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text(stringResource(title), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = color)
+        Card(colors = CardDefaults.cardColors(containerColor = color.copy(alpha = .10f))) {
+            Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+                Text(stringResource(detail), style = MaterialTheme.typography.bodyMedium)
+            }
         }
+        if (footer != null) Text(stringResource(footer), style = MaterialTheme.typography.bodySmall)
     }
 }

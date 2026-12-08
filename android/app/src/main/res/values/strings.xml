@@ -3,4 +3,13 @@
     <string name="tracking_channel">Suivi des trajets</string>
     <string name="tracking_notification_title">Suivi Viim actif</string>
     <string name="tracking_notification_body">Viim enregistre votre trajet avec votre accord.</string>
+    <string name="tab_home">Accueil</string>
+    <string name="tab_driving">Votre conduite</string>
+    <string name="tab_assistance">Assistance</string>
+    <string name="tab_prevention">Prévention</string>
+    <string name="home_unavailable">Le suivi des trajets n’est pas encore disponible.</string>
+    <string name="driving_unavailable">Vos scores seront disponibles lorsque les trajets et leur qualité GPS pourront être enregistrés.</string>
+    <string name="assistance_unavailable">La détection automatique de collision et les alertes ne sont pas disponibles.</string>
+    <string name="assistance_publisher">Viim est édité par YAMSTACK TECHNOLOGIE — Ouagadougou, Burkina Faso.</string>
+    <string name="prevention_unavailable">Les rappels d’entretien ne sont pas encore disponibles.</string>
 </resources>
