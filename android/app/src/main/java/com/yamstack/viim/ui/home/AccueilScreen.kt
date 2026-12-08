@@ -3,6 +3,9 @@ package com.yamstack.viim.ui.home
 import com.yamstack.viim.diagnostics.CollectionHealthState
 
 import android.Manifest
+import com.yamstack.viim.diagnostics.ViimDiagnostics
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -49,9 +52,25 @@ fun AccueilScreen(readiness: LocationReadiness, snapshot: ProtectionReadinessSna
     val speed = remember(latest, nowMs) { LocationTrackingService.currentSpeedKmh(nowMs) }
     val lastOutcome = remember(trips) { graph.tripManager.lastPersistenceOutcome }
 
+    val companions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        graph.profiles.companionPermissionsAsked = true
+        ViimDiagnostics.log("permissions.companions " + result.entries.joinToString(" ") { "${it.key.substringAfterLast('.')}=${it.value}" })
+        graph.motion.start { ViimDiagnostics.log("motion.updates.unavailable") }
+        onRefreshPermissions()
+    }
+    // Reconnaissance d'activité (Android 10+) et notifications (Android 13+) : sans elles, aucune preuve de
+    // mouvement n'est collectée et la notification de suivi reste masquée.
+    val missingCompanions = remember(readiness) { companionPermissions().filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED } }
     val foreground = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         graph.profiles.locationPermissionAsked = true; onRefreshPermissions()
         LocationTrackingService.start(context, "permissionGranted")
+        val missing = companionPermissions().filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
+        if (LocationTrackingService.hasFineLocation(context) && missing.isNotEmpty()) companions.launch(missing.toTypedArray())
+    }
+    // Installations antérieures : une seule demande, une fois la localisation accordée.
+    LaunchedEffect(readiness, missingCompanions) {
+        if (missingCompanions.isNotEmpty() && !graph.profiles.companionPermissionsAsked && LocationTrackingService.hasFineLocation(context))
+            companions.launch(missingCompanions.toTypedArray())
     }
     val background = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onRefreshPermissions() }
     val openSettings = {
@@ -79,7 +98,7 @@ fun AccueilScreen(readiness: LocationReadiness, snapshot: ProtectionReadinessSna
                     foreground.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                 }) { Text(stringResource(R.string.home_monitoring_permission_action)) }
                 LocationReadiness.FOREGROUND_ONLY -> Button(onClick = {
-                    if (Build.VERSION.SDK_INT >= 30) openSettings() else if (Build.VERSION.SDK_INT >= 29) background.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                    if (Build.VERSION.SDK_INT >= 29) background.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) else openSettings()
                 }) { Text(stringResource(R.string.home_monitoring_background_action)) }
                 LocationReadiness.PERMISSION_DENIED, LocationReadiness.PERMISSION_RESTRICTED -> OutlinedButton(onClick = openSettings) {
                     Text(stringResource(R.string.home_monitoring_background_openSettings))
@@ -292,4 +311,9 @@ val LocationReadiness.detail: Int get() = when (this) {
     LocationReadiness.PRECISE_LOCATION_DISABLED -> R.string.home_monitoring_readiness_preciseDetail
     LocationReadiness.BACKGROUND_REFRESH_DISABLED, LocationReadiness.BACKGROUND_REFRESH_RESTRICTED -> R.string.home_monitoring_readiness_refreshDetail
     LocationReadiness.PASSIVE_WAKEUP_PENDING -> R.string.home_monitoring_readiness_wakeupDetail
+}
+
+private fun companionPermissions(): List<String> = buildList {
+    if (Build.VERSION.SDK_INT >= 29) add(Manifest.permission.ACTIVITY_RECOGNITION)
+    if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
 }

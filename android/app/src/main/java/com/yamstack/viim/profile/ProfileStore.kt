@@ -107,6 +107,11 @@ class ProfileStore(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean("viim.locationPermissionAsked", false)
         set(value) { prefs.edit().putBoolean("viim.locationPermissionAsked", value).apply() }
 
+    /** Demande unique de la reconnaissance d'activité et des notifications après la localisation. */
+    var companionPermissionsAsked: Boolean
+        get() = prefs.getBoolean("viim.companionPermissionsAsked", false)
+        set(value) { prefs.edit().putBoolean("viim.companionPermissionsAsked", value).apply() }
+
     var contactsConsent: Boolean
         get() = prefs.getBoolean("viim.contactsConsent", false)
         set(value) { prefs.edit().putBoolean("viim.contactsConsent", value).apply() }

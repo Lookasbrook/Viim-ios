@@ -48,6 +48,8 @@ class ViimGraph(private val context: Context) {
     val collisionShadowMonitor by lazy { com.yamstack.viim.safety.CollisionShadowMonitor(context.applicationContext, collisionShadowJournal, collisionCoverageJournal) }
     /** Boîte de réception collision durable, sans source, notification ni transport (comme le build iOS). */
     val collisionEventCoordinator by lazy { com.yamstack.viim.safety.CollisionEventCoordinator(com.yamstack.viim.safety.CollisionEventJournal(java.io.File(safetyDir, "ViimCollisionEventInbox.json"))) }
+    /** Reconnaissance d'activité passive (preuve de conduite pour la santé de collecte). */
+    val motion by lazy { com.yamstack.viim.location.MotionActivityService(context.applicationContext) }
     val profiles = ProfileStore(context.getSharedPreferences("viim_profile", Context.MODE_PRIVATE))
     val vault by lazy { SecureVault.create(context) }
     val backend by lazy { BackendAPIClient() }
@@ -63,6 +65,8 @@ class ViimApplication : Application() {
         ViimDiagnostics.install(filesDir)
         ViimDiagnostics.logBuildIdentity(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong(), BuildConfig.GIT_SHA)
         graph = ViimGraph(this)
+        // Idempotent (même PendingIntent) ; sans permission, l'échec est seulement journalisé.
+        graph.motion.start { ViimDiagnostics.log("motion.updates.unavailable") }
         graph.io.execute {
             configure(graph.profiles.profile.value, graph.profiles.fuelSettings.value)
             graph.recorder.recoverActiveTrips()
