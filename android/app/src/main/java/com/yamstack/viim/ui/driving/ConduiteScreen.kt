@@ -51,9 +51,11 @@ fun ConduiteScreen() {
             Text(stringResource(if (s.avgScore == null) R.string.driving_performance_empty_detail else R.string.driving_performance_detail), fontSize = 12.sp, color = ViimColors.muted)
         }
         ViimCard {
-            Text(stringResource(R.string.driving_eco_title), fontWeight = FontWeight.Bold)
-            Text(s.fuelLiters?.let { String.format(Locale.FRANCE, stringResource(R.string.driving_eco_litersFormat), it) } ?: stringResource(R.string.driving_eco_savings), color = ViimColors.green, fontWeight = FontWeight.SemiBold)
-            if (s.fuelLiters != null) ViimChip(stringResource(R.string.driving_eco_estimatedTag), ChipStyle.WARNING)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.driving_eco_title), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                if (s.fuelLiters != null) ViimChip(stringResource(R.string.driving_eco_estimatedTag), ChipStyle.WARNING)
+            }
+            Text(ecoDetail(s), color = ViimColors.green, fontWeight = FontWeight.SemiBold)
         }
         ViimCard {
             Row { Text(stringResource(R.string.driving_badges_title), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)); ViimChip(stringResource(R.string.driving_badges_status), ChipStyle.NEUTRAL) }
@@ -70,6 +72,28 @@ fun ConduiteScreen() {
         }
         Spacer(Modifier.height(12.dp))
     }
+}
+
+/** Portage de `EcoSummaryRow.detailText` : litres, plage, coût en devise unique et couverture. */
+@Composable
+private fun ecoDetail(s: DrivingSummary): String {
+    val liters = s.fuelLiters ?: return stringResource(R.string.driving_eco_savings)
+    if (s.includedTripCount == 0) return stringResource(R.string.driving_eco_savings)
+    val litersText = if (s.fuelLitersLowerBound != null && s.fuelLitersUpperBound != null)
+        String.format(Locale.FRANCE, stringResource(R.string.driving_eco_litersRangeFormat), s.fuelLitersLowerBound, s.fuelLitersUpperBound, liters)
+    else String.format(Locale.FRANCE, stringResource(R.string.driving_eco_litersFormat), liters)
+    var suffix = ""
+    if (s.fuelEligibleTripCount < s.includedTripCount) suffix += stringResource(R.string.driving_eco_fuelCoverageSuffixFormat, s.fuelEligibleTripCount, s.includedTripCount)
+    if (s.fuelCostMinorUnits != null && s.fuelCostEligibleTripCount < s.includedTripCount) suffix += stringResource(R.string.driving_eco_costCoverageSuffixFormat, s.fuelCostEligibleTripCount, s.includedTripCount)
+    val currency = s.fuelCurrency
+    val cost = s.fuelCostMinorUnits
+    if (cost != null && currency != null) {
+        val costText = if (s.fuelCostLowerBoundMinorUnits != null && s.fuelCostUpperBoundMinorUnits != null)
+            "${ViimFormat.money(s.fuelCostLowerBoundMinorUnits, currency)}–${ViimFormat.money(s.fuelCostUpperBoundMinorUnits, currency)}"
+        else ViimFormat.money(cost, currency)
+        return "$litersText · $costText$suffix"
+    }
+    return "$litersText$suffix"
 }
 
 @Composable

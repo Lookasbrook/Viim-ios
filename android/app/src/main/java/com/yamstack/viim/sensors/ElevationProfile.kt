@@ -7,6 +7,7 @@ data class ElevationProfile(val gainMeters: Double, val lossMeters: Double, val 
 
 object ElevationProfileAnalyzer {
     const val formulaVersion = "elevation-profile-v1-conservative"
+    const val minimumCoverageRatio = 0.5
     fun profile(samples: List<LocationSample>, referenceDistanceKm: Double): ElevationProfile? {
         if (!referenceDistanceKm.isFinite() || referenceDistanceKm <= 0) return null
         val points = samples.filter {
@@ -34,7 +35,7 @@ object ElevationProfileAnalyzer {
             analyzed += window; start = current; window = 0.0
         }
         val coverage = min(1.0, analyzed / (referenceDistanceKm * 1000))
-        if (analyzed < 300 || coverage < .5) return null
+        if (analyzed < 300 || coverage < minimumCoverageRatio) return null
         return ElevationProfile(gain, loss, analyzed, coverage)
     }
 }

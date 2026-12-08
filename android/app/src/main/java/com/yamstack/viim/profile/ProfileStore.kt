@@ -2,6 +2,10 @@ package com.yamstack.viim.profile
 
 import android.content.SharedPreferences
 import com.yamstack.viim.core.VehicleType
+import com.yamstack.viim.fuel.FuelPriceSource
+import com.yamstack.viim.fuel.FuelSettings
+import com.yamstack.viim.fuel.VehicleFuelType
+import com.yamstack.viim.fuel.VerifiedVehicleSpecification
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
@@ -21,8 +25,11 @@ data class UserProfile(
     val odometerBaselineKm: Double? = null,
     val odometerBaselineDateMs: Long? = null,
     val countryCode: String? = null,
-    val fuelType: String? = null
+    val fuelType: String? = null,
+    /** Variante officielle choisie explicitement ; toute discordance avec le profil l'invalide. */
+    val vehicleSpecification: com.yamstack.viim.fuel.VerifiedVehicleSpecification? = null
 ) {
+    val vehicleFuelType get() = com.yamstack.viim.fuel.VehicleFuelType.fromStorage(fuelType)
     val vehicle: VehicleType get() = VehicleType.entries.firstOrNull { it.storageValue == vehicleType } ?: VehicleType.MOTO
     val vehicleDisplayName: String? get() = listOf(vehicleBrand, vehicleModel, vehicleYear).map { it.trim() }.filter { it.isNotEmpty() }
         .takeIf { it.isNotEmpty() }?.joinToString(" ")
@@ -43,9 +50,50 @@ class ProfileStore(private val prefs: SharedPreferences) {
     val isOnboardingComplete get() = _profile.value != null
 
     fun save(profile: UserProfile) {
-        prefs.edit().putString(KEY, json.encodeToString(profile)).apply()
-        _profile.value = profile
+        // Miroir de `OnboardingStore.complete` : une fiche officielle incohérente est retirée.
+        val validated = profile.vehicleSpecification?.let { if (it.matched(profile) == null) profile.copy(vehicleSpecification = null) else null } ?: profile
+        prefs.edit().putString(KEY, json.encodeToString(validated)).apply()
+        _profile.value = validated
     }
+
+    private val _fuelSettings = MutableStateFlow(loadFuelSettings())
+    val fuelSettings: StateFlow<FuelSettings> = _fuelSettings
+
+    fun saveFuelSettings(settings: FuelSettings) {
+        require(settings.pricePerLiter.isFinite() && settings.pricePerLiter >= 0)
+        prefs.edit().putString(FUEL_KEY, json.encodeToString(settings)).apply()
+        _fuelSettings.value = settings
+    }
+
+    /** Miroir de `updateVehicleFuelType` : un prix saisi pour un autre carburant n'est jamais réutilisé. */
+    fun updateVehicleFuelType(type: VehicleFuelType) {
+        val p = _profile.value ?: return
+        if (p.vehicle == VehicleType.VELO) return
+        save(p.copy(fuelType = type.storage, vehicleSpecification = p.vehicleSpecification?.takeIf { it.fuelType == type.storage }))
+        val current = _fuelSettings.value
+        if (current.fuelType == type.storage) return
+        val c = current.supportedCurrency
+        saveFuelSettings(FuelSettings(c.code, c.defaultFuelPricePerLiter, FuelPriceSource.UNVERIFIED_DEFAULT.storage, fuelType = type.storage))
+    }
+
+    /** Miroir de `updateFuelConfiguration` : motorisation et preuve de prix appliquées ensemble. */
+    fun updateFuelConfiguration(type: VehicleFuelType, settings: FuelSettings) {
+        val p = _profile.value ?: return
+        if (p.vehicle == VehicleType.VELO) return
+        require(settings.fuelType == type.storage && settings.pricePerLiter.isFinite() && settings.pricePerLiter >= 0)
+        save(p.copy(fuelType = type.storage, vehicleSpecification = p.vehicleSpecification?.takeIf { it.fuelType == type.storage }))
+        saveFuelSettings(settings)
+    }
+
+    /** Miroir de `updateVehicleSpecification`. */
+    fun updateVehicleSpecification(spec: VerifiedVehicleSpecification) {
+        val p = _profile.value ?: throw IllegalStateException("identityMismatch")
+        if (spec.matched(p) == null) throw IllegalStateException("identityMismatch")
+        save(p.copy(vehicleSpecification = spec))
+    }
+
+    private fun loadFuelSettings(): FuelSettings = prefs.getString(FUEL_KEY, null)
+        ?.let { runCatching { json.decodeFromString<FuelSettings>(it) }.getOrNull() } ?: FuelSettings.defaults()
 
     fun clear() { prefs.edit().remove(KEY).apply(); _profile.value = null }
 
@@ -63,5 +111,5 @@ class ProfileStore(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean("viim.contactsConsent", false)
         set(value) { prefs.edit().putBoolean("viim.contactsConsent", value).apply() }
 
-    companion object { const val KEY = "viim.userProfile.v1" }
+    companion object { const val KEY = "viim.userProfile.v1"; const val FUEL_KEY = "viim.fuelSettings.v1" }
 }

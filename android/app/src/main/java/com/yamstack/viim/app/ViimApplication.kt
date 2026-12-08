@@ -13,16 +13,28 @@ import com.yamstack.viim.security.SecureVault
 import com.yamstack.viim.trip.*
 import androidx.datastore.preferences.preferencesDataStore
 import java.util.concurrent.Executors
+import com.yamstack.viim.fuel.FuelFillUpStore
+import com.yamstack.viim.fuel.FuelSettings
+import com.yamstack.viim.profile.UserProfile
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 
 private val Context.maintenanceDataStore by preferencesDataStore("viim_maintenance")
 
 /** Graphe d'objets de l'app (équivalent des `@StateObject` créés dans `ViimApp.swift`). */
-class ViimGraph(context: Context) {
+class ViimGraph(private val context: Context) {
     val db = ViimDatabase.open(context)
     val journal = ActiveTripJournal(db)
     val tripStore = TripStore(db)
-    val tripManager by lazy { TripManager(tripStore) }
-    val recorder by lazy { TripRecorder(journal, tripManager) }
+    val fuelFillUps by lazy { FuelFillUpStore(db.fuelFillUpDao()) }
+    val tripManager by lazy { TripManager(tripStore, fuelFillUps) }
+    private val enrichmentScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+    val fuelCostEnricher by lazy { com.yamstack.viim.fuel.TripFuelCostEnricher(tripManager, com.yamstack.viim.fuel.AndroidTripEndpointLocalityResolver(context.applicationContext)) }
+    val recorder by lazy { TripRecorder(journal, tripManager, scheduleEnrichment = { requests -> enrichmentScope.launch { fuelCostEnricher.enrichPending(requests) } }) }
     /** Les écritures Room de la détection restent hors du thread principal, dans l'ordre d'arrivée. */
     val io = Executors.newSingleThreadExecutor { Thread(it, "viim-trips") }
     val detector by lazy { TripDetector(journal, { completed -> recorder.persistCompletedTrip(completed) }) }
@@ -42,9 +54,23 @@ class ViimApplication : Application() {
         ViimDiagnostics.logBuildIdentity(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong(), BuildConfig.GIT_SHA)
         graph = ViimGraph(this)
         graph.io.execute {
-            graph.profiles.profile.value?.let { graph.recorder.vehicleType = it.vehicle; graph.detector.configure(it.vehicle) }
+            configure(graph.profiles.profile.value, graph.profiles.fuelSettings.value)
             graph.recorder.recoverActiveTrips()
         }
+        // Miroir de `TripRecorder.configure(profile:fuelSettings:)` appelé à chaque changement de profil ou de prix.
+        appScope.launch {
+            combine(graph.profiles.profile, graph.profiles.fuelSettings) { p, f -> p to f }.drop(1).collect { (p, f) ->
+                graph.io.execute { configure(p, f) }
+            }
+        }
+    }
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private fun configure(profile: UserProfile?, fuel: FuelSettings) {
+        profile ?: return
+        graph.recorder.configure(profile, fuel)
+        graph.detector.configure(profile.vehicle)
     }
 }
 

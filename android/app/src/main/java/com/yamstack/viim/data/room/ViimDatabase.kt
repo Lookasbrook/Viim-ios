@@ -53,6 +53,48 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
+/** Instantané carburant d'un trajet (mêmes champs que l'entité Core Data `Trip`). */
+data class TripFuelSnapshot(
+    val fuelLitersLowerBound: Double? = null,
+    val fuelLitersUpperBound: Double? = null,
+    val fuelBaselineLiters: Double? = null,
+    val fuelDynamicsMultiplier: Double? = null,
+    val fuelDynamicsCoverageRatio: Double? = null,
+    val fuelElevationMultiplier: Double? = null,
+    val fuelElevationCoverageRatio: Double? = null,
+    val fuelUncertaintyRatio: Double? = null,
+    val fuelReferenceResolution: String? = null,
+    val fuelReferenceApplicationMode: String? = null,
+    val fuelFormulaVersion: String? = null,
+    val fuelProfileFuelType: String? = null,
+    val fuelProfileLitersPer100Km: Double? = null,
+    val fuelProfileCityLitersPer100Km: Double? = null,
+    val fuelProfileHighwayLitersPer100Km: Double? = null,
+    val fuelProfileSource: String? = null,
+    val fuelCostMinorUnits: Long? = null,
+    val fuelCostLowerBoundMinorUnits: Long? = null,
+    val fuelCostUpperBoundMinorUnits: Long? = null,
+    val fuelCurrencyCode: String? = null,
+    val fuelPricePerLiter: Double? = null,
+    val fuelPriceCapturedAtMs: Long? = null,
+    val fuelPriceSource: String? = null,
+    val fuelPriceSourceIdentifier: String? = null,
+    val fuelPriceSourceURL: String? = null,
+    val fuelPriceLocality: String? = null,
+    val fuelPriceCountryCode: String? = null,
+    val fuelPriceRegionCode: String? = null,
+    val fuelPriceRequestedLocality: String? = null,
+    val fuelPriceGeographyMatchVersion: String? = null,
+    val fuelPriceGeographyMatchedAtMs: Long? = null,
+    val fuelPriceLocationResolvedAtMs: Long? = null,
+    val fuelTripStartCountryCode: String? = null,
+    val fuelTripStartRegionCode: String? = null,
+    val fuelTripStartLocality: String? = null,
+    val fuelTripEndCountryCode: String? = null,
+    val fuelTripEndRegionCode: String? = null,
+    val fuelTripEndLocality: String? = null
+)
+
 @Entity(tableName = "trips", indices = [Index("startedAtMs")])
 data class TripEntity(
     @PrimaryKey val id: String,
@@ -82,8 +124,98 @@ data class TripEntity(
     val qualityFormulaVersion: String = "legacy",
     val includedInSummary: Boolean = false,
     val fuelLiters: Double? = null,
-    val fuelProfileName: String? = null
+    val fuelProfileName: String? = null,
+    val gpsAccuracyAvg: Double? = null,
+    val gpsAccuracyP95: Double? = null,
+    val p95SampleGapSec: Double? = null,
+    val validSegmentCount: Long? = null,
+    val rejectedSegmentCount: Long? = null,
+    val burstCount: Long? = null,
+    val stationaryTailSec: Long? = null,
+    val motionAgreementRate: Double? = null,
+    val isCalibration: Boolean = false,
+    @Embedded val fuel: TripFuelSnapshot? = null
 )
+
+
+/** Entité `FuelFillUp` : pleins complets confirmés, servant à la calibration. */
+@Entity(tableName = "fuel_fill_ups", indices = [Index("vehicleIdentity")])
+data class FuelFillUpEntity(
+    @PrimaryKey val id: String,
+    val vehicleIdentity: String,
+    val vehicleDisplayName: String,
+    val fuelType: String,
+    val odometerKm: Double,
+    val liters: Double,
+    val isFullTank: Boolean,
+    val occurredAtMs: Long,
+    val createdAtMs: Long,
+    val synced: Boolean
+)
+
+@Dao
+interface FuelFillUpDao {
+    @Insert fun insert(entity: FuelFillUpEntity)
+    @Query("SELECT * FROM fuel_fill_ups WHERE vehicleIdentity = :identity AND isFullTank = 1 ORDER BY occurredAtMs DESC LIMIT :limit")
+    fun latest(identity: String, limit: Int): List<FuelFillUpEntity>
+    @Query("DELETE FROM fuel_fill_ups WHERE id = :id") fun delete(id: String)
+}
+
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        listOf(
+            "fuelLitersLowerBound REAL",
+            "fuelLitersUpperBound REAL",
+            "fuelBaselineLiters REAL",
+            "fuelDynamicsMultiplier REAL",
+            "fuelDynamicsCoverageRatio REAL",
+            "fuelElevationMultiplier REAL",
+            "fuelElevationCoverageRatio REAL",
+            "fuelUncertaintyRatio REAL",
+            "fuelReferenceResolution TEXT",
+            "fuelReferenceApplicationMode TEXT",
+            "fuelFormulaVersion TEXT",
+            "fuelProfileFuelType TEXT",
+            "fuelProfileLitersPer100Km REAL",
+            "fuelProfileCityLitersPer100Km REAL",
+            "fuelProfileHighwayLitersPer100Km REAL",
+            "fuelProfileSource TEXT",
+            "fuelCostMinorUnits INTEGER",
+            "fuelCostLowerBoundMinorUnits INTEGER",
+            "fuelCostUpperBoundMinorUnits INTEGER",
+            "fuelCurrencyCode TEXT",
+            "fuelPricePerLiter REAL",
+            "fuelPriceCapturedAtMs INTEGER",
+            "fuelPriceSource TEXT",
+            "fuelPriceSourceIdentifier TEXT",
+            "fuelPriceSourceURL TEXT",
+            "fuelPriceLocality TEXT",
+            "fuelPriceCountryCode TEXT",
+            "fuelPriceRegionCode TEXT",
+            "fuelPriceRequestedLocality TEXT",
+            "fuelPriceGeographyMatchVersion TEXT",
+            "fuelPriceGeographyMatchedAtMs INTEGER",
+            "fuelPriceLocationResolvedAtMs INTEGER",
+            "fuelTripStartCountryCode TEXT",
+            "fuelTripStartRegionCode TEXT",
+            "fuelTripStartLocality TEXT",
+            "fuelTripEndCountryCode TEXT",
+            "fuelTripEndRegionCode TEXT",
+            "fuelTripEndLocality TEXT",
+            "gpsAccuracyAvg REAL",
+            "gpsAccuracyP95 REAL",
+            "p95SampleGapSec REAL",
+            "validSegmentCount INTEGER",
+            "rejectedSegmentCount INTEGER",
+            "burstCount INTEGER",
+            "stationaryTailSec INTEGER",
+            "motionAgreementRate REAL",
+            "isCalibration INTEGER NOT NULL DEFAULT 0"
+        ).forEach { db.execSQL("ALTER TABLE `trips` ADD COLUMN $it") }
+        db.execSQL("CREATE TABLE IF NOT EXISTS `fuel_fill_ups` (`id` TEXT NOT NULL, `vehicleIdentity` TEXT NOT NULL, `vehicleDisplayName` TEXT NOT NULL, `fuelType` TEXT NOT NULL, `odometerKm` REAL NOT NULL, `liters` REAL NOT NULL, `isFullTank` INTEGER NOT NULL, `occurredAtMs` INTEGER NOT NULL, `createdAtMs` INTEGER NOT NULL, `synced` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_fuel_fill_ups_vehicleIdentity` ON `fuel_fill_ups` (`vehicleIdentity`)")
+    }
+}
 
 val MIGRATION_3_4 = object : Migration(3, 4) {
     override fun migrate(db: SupportSQLiteDatabase) {
@@ -124,6 +256,7 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
 
 @Dao
 interface TripDao {
+    @Update fun update(entity: TripEntity)
     @Insert(onConflict = OnConflictStrategy.ABORT) fun insert(trip: TripEntity)
     @Query("SELECT * FROM trips WHERE id = :id LIMIT 1") fun byId(id: String): TripEntity?
     @Query("SELECT * FROM trips WHERE startedAtMs >= :since ORDER BY startedAtMs DESC") fun since(since: Long): List<TripEntity>
@@ -149,15 +282,16 @@ interface ActiveTripDraftDao {
     @Query("SELECT * FROM trip_capture_outcomes ORDER BY createdAtMs DESC") fun allOutcomes(): List<TripCaptureOutcomeEntity>
 }
 
-@Database(entities = [ActiveTripDraftEntity::class, ActiveTripSampleEntity::class, TripCaptureOutcomeEntity::class, TripEntity::class, TripQualityDecisionEntity::class], version = 4, exportSchema = false)
+@Database(entities = [ActiveTripDraftEntity::class, ActiveTripSampleEntity::class, TripCaptureOutcomeEntity::class, TripEntity::class, TripQualityDecisionEntity::class, FuelFillUpEntity::class], version = 5, exportSchema = false)
 abstract class ViimDatabase : RoomDatabase() {
     abstract fun activeTripDraftDao(): ActiveTripDraftDao
     abstract fun tripDao(): TripDao
+    abstract fun fuelFillUpDao(): FuelFillUpDao
 
     companion object {
         fun open(context: Context): ViimDatabase =
             Room.databaseBuilder(context.applicationContext, ViimDatabase::class.java, "viim.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
     }
 }

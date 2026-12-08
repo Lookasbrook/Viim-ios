@@ -4,6 +4,11 @@ import com.yamstack.viim.core.TripDistanceCalculator
 import com.yamstack.viim.core.VehicleType
 import com.yamstack.viim.data.room.ActiveTripJournal
 import com.yamstack.viim.diagnostics.ViimDiagnostics
+import com.yamstack.viim.fuel.FuelPriceSource
+import com.yamstack.viim.fuel.FuelSettings
+import com.yamstack.viim.fuel.TripFuelCostEnrichmentRequest
+import com.yamstack.viim.fuel.VehicleFuelProfile
+import com.yamstack.viim.profile.UserProfile
 import com.yamstack.viim.location.TripDetectionRules
 
 /**
@@ -13,10 +18,39 @@ import com.yamstack.viim.location.TripDetectionRules
 class TripRecorder(
     private val journal: ActiveTripJournal,
     private val tripManager: TripManager,
+    /** Planifie l'enrichissement officiel hors du fil d'enregistrement (null : désactivé, ex. tests). */
+    private val scheduleEnrichment: ((List<TripFuelCostEnrichmentRequest>) -> Unit)? = null,
     private val now: () -> Long = System::currentTimeMillis
 ) {
     private val processed = mutableSetOf<String>()
     var vehicleType: VehicleType = VehicleType.MOTO
+    private var userProfile: UserProfile? = null
+    private var fuelSettings: FuelSettings? = null
+
+    /** Miroir de `TripRecorder.configure(profile:fuelSettings:)`. */
+    @Synchronized
+    fun configure(profile: UserProfile, fuelSettings: FuelSettings?) {
+        userProfile = profile; this.fuelSettings = fuelSettings; vehicleType = profile.vehicle
+        schedulePendingOfficialFuelCostEnrichment()
+    }
+
+    /** Miroir de `schedulePendingOfficialFuelCostEnrichment`. */
+    private fun schedulePendingOfficialFuelCostEnrichment() {
+        val schedule = scheduleEnrichment ?: return
+        val settings = fuelSettings?.takeIf { it.priceSource == FuelPriceSource.OFFICIAL_PUBLIC_DATA } ?: return
+        val active = resolvedFuelProfile(vehicleType) ?: return
+        val requests = tripManager.state.value.recentTrips.filter { t ->
+            t.vehicleType == vehicleType && t.fuel?.fuelCostMinorUnits == null && t.fuelLiters != null &&
+                t.fuelProfileName == active.canonicalName && t.fuel?.fuelProfileFuelType == settings.fuelType &&
+                t.fuel?.fuelProfileSource == active.sourceIdentifier && settings.canSnapshotCost(t.endMs)
+        }.map { TripFuelCostEnrichmentRequest(it.id, it.routePoints, settings, it.endMs) }
+        if (requests.isNotEmpty()) schedule(requests)
+    }
+
+    private fun resolvedFuelProfile(tripVehicle: VehicleType): VehicleFuelProfile? {
+        val profile = userProfile ?: return null
+        return tripManager.calibratedFuelProfile(profile)?.takeIf { it.vehicleType == tripVehicle }
+    }
 
     @Synchronized
     fun persistCompletedTrip(trip: CompletedDetectedTrip) {
@@ -28,7 +62,7 @@ class TripRecorder(
             ViimDiagnostics.log("trip.recorder.samples.failed id=${trip.id} source=live")
             return
         }
-        handle(tripManager.persistCompletedTrip(trip, samples, vehicleType), trip.id, samples.size, "live")
+        handle(tripManager.persistCompletedTrip(trip, samples, vehicleType, fuelProfile = resolvedFuelProfile(vehicleType), fuelSettings = fuelSettings), trip.id, samples.size, "live")
     }
 
     @Synchronized
@@ -63,7 +97,7 @@ class TripRecorder(
             val distance = TripDistanceCalculator.analyze(samples, vehicle).distanceMeters.takeIf { it >= 80 } ?: draft.distanceMeters
             val completed = CompletedDetectedTrip(draft.id, draft.startedAtMs, draft.lastMovingAtMs, distance, samples.size,
                 TripDetector.observedMovementDurationMs(samples))
-            val outcome = tripManager.persistCompletedTrip(completed, samples, vehicle)
+            val outcome = tripManager.persistCompletedTrip(completed, samples, vehicle, fuelProfile = resolvedFuelProfile(vehicle), fuelSettings = fuelSettings)
             handle(outcome, draft.id, samples.size, "recovered")
             if (outcome.shouldDeleteJournal) ViimDiagnostics.log("trip.recorder.recovered id=${draft.id} samples=${samples.size}")
         }
@@ -71,6 +105,7 @@ class TripRecorder(
 
     private fun handle(outcome: TripPersistenceOutcome, id: String, sampleCount: Int, source: String) {
         ViimDiagnostics.log("trip.capture.outcome id=$id status=${outcome.status} reason=${outcome.reason} source=$source")
+        if (outcome === TripPersistenceOutcome.Persisted || outcome === TripPersistenceOutcome.Duplicate) schedulePendingOfficialFuelCostEnrichment()
         if (outcome.shouldDeleteJournal) finalize(id, outcome.status, outcome.reason, source, sampleCount)
         else processed.remove(id)
     }

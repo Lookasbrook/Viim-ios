@@ -1,6 +1,7 @@
 package com.yamstack.viim.onboarding
 
 import com.yamstack.viim.core.VehicleType
+import com.yamstack.viim.fuel.VehicleFuelType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

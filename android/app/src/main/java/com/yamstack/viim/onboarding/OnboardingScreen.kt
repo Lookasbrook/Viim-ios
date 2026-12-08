@@ -21,15 +21,9 @@ import com.yamstack.viim.diagnostics.ViimDiagnostics
 import com.yamstack.viim.domain.BurkinaPhoneNumber
 import com.yamstack.viim.domain.EmergencyContact
 import com.yamstack.viim.profile.UserProfile
+import com.yamstack.viim.fuel.VehicleFuelType
 import com.yamstack.viim.ui.design.*
 import java.time.Year
-
-/** Miroir de `VehicleFuelType`. */
-enum class VehicleFuelType(val storage: String, val label: Int) {
-    GASOLINE("gasoline", R.string.vehicle_fuelType_gasoline), DIESEL("diesel", R.string.vehicle_fuelType_diesel),
-    GASOLINE_HYBRID("gasolineHybrid", R.string.vehicle_fuelType_gasolineHybrid), DIESEL_HYBRID("dieselHybrid", R.string.vehicle_fuelType_dieselHybrid),
-    ELECTRIC("electric", R.string.vehicle_fuelType_electric)
-}
 
 /** Validations identiques à `OnboardingView.swift`. */
 object OnboardingValidation {

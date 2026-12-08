@@ -29,6 +29,7 @@ import com.yamstack.viim.ui.design.*
 import com.yamstack.viim.ui.driving.scoreColor
 import com.yamstack.viim.ui.home.TripCard
 import kotlin.math.cos
+import java.util.Locale
 
 @Composable
 private fun BackHeader(title: String, onBack: () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
@@ -95,16 +96,45 @@ fun TripDetailScreen(trip: StoredTrip, onBack: () -> Unit) {
             trip.coverageRatio?.let { InfoRow(stringResource(R.string.trip_quality_evidence_gpsCoverage), ViimFormat.percent(it)) }
             Text(stringResource(R.string.trip_quality_evidence_summary), fontSize = 12.sp, color = ViimColors.muted)
         }
-        trip.fuelLiters?.takeIf { trip.isTrustedForDisplay }?.let { liters ->
-            ViimCard {
-                Text(stringResource(R.string.trip_fuelEvidence_title), fontWeight = FontWeight.Bold)
-                Text(ViimFormat.liters(liters), color = ViimColors.green, fontWeight = FontWeight.SemiBold)
-                ViimChip(stringResource(R.string.driving_eco_estimatedTag), ChipStyle.WARNING)
-            }
-        }
+        trip.fuelLiters?.takeIf { trip.isTrustedForDisplay }?.let { liters -> FuelEvidenceCard(trip, liters) }
         Spacer(Modifier.height(12.dp))
     }
 }
+
+/** Portage de la carte « Preuve de l'estimation » de `TripDetailView`. */
+@Composable
+private fun FuelEvidenceCard(trip: StoredTrip, liters: Double) {
+    val f = trip.fuel
+    ViimCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.trip_fuelEvidence_title), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            ViimChip(stringResource(R.string.driving_eco_estimatedTag), ChipStyle.WARNING)
+        }
+        trip.fuelProfileName?.let { InfoRow(stringResource(R.string.trip_fuelEvidence_vehicle), it) }
+        f?.fuelProfileLitersPer100Km?.let { InfoRow(stringResource(R.string.trip_fuelEvidence_consumption), String.format(Locale.FRANCE, stringResource(R.string.trip_fuelEvidence_consumptionFormat), it)) }
+        InfoRow(stringResource(R.string.trip_fuelEvidence_referenceResolution), stringResource(when (f?.fuelReferenceResolution) {
+            "bicycleZero" -> R.string.trip_fuelEvidence_reference_bicycle; "officialVariant" -> R.string.trip_fuelEvidence_reference_official
+            "indicativeModel" -> R.string.trip_fuelEvidence_reference_indicative; "calibratedFullTank" -> R.string.trip_fuelEvidence_reference_calibrated
+            else -> R.string.trip_fuelEvidence_reference_legacy }))
+        f?.fuelDynamicsMultiplier?.let { m -> InfoRow(stringResource(R.string.trip_fuelEvidence_dynamics),
+            if (f.fuelDynamicsCoverageRatio != null && m != 1.0) String.format(Locale.FRANCE, stringResource(R.string.trip_fuelEvidence_dynamicsFormat), m) else stringResource(R.string.trip_fuelEvidence_notApplied)) }
+        f?.fuelElevationMultiplier?.let { m -> InfoRow(stringResource(R.string.trip_fuelEvidence_elevation),
+            if (m != 1.0) String.format(Locale.FRANCE, stringResource(R.string.trip_fuelEvidence_dynamicsFormat), m) else stringResource(R.string.trip_fuelEvidence_notApplied)) }
+        InfoRow(stringResource(R.string.trip_fuelEvidence_modeledFuel),
+            if (f?.fuelLitersLowerBound != null && f.fuelLitersUpperBound != null) String.format(Locale.FRANCE, stringResource(R.string.trip_fuelEvidence_modeledFuelRangeFormat), f.fuelLitersLowerBound, f.fuelLitersUpperBound, liters)
+            else String.format(Locale.FRANCE, stringResource(R.string.trip_fuelEvidence_modeledFuelFormat), liters))
+        val currency = trip.fuelCurrency; val cost = f?.fuelCostMinorUnits
+        if (cost != null && currency != null) InfoRow(stringResource(R.string.trip_fuelEvidence_modeledCost),
+            if (f.fuelCostLowerBoundMinorUnits != null && f.fuelCostUpperBoundMinorUnits != null)
+                stringResource(R.string.trip_fuelEvidence_modeledCostRangeFormat, ViimFormat.money(f.fuelCostLowerBoundMinorUnits, currency), ViimFormat.money(f.fuelCostUpperBoundMinorUnits, currency), ViimFormat.money(cost, currency))
+            else ViimFormat.money(cost, currency))
+        InfoRow(stringResource(R.string.trip_fuelEvidence_price), f?.fuelPricePerLiter?.takeIf { currency != null }?.let { "${FuelPriceFormat.text(it)} ${currency!!.code}/L" } ?: stringResource(R.string.trip_fuelEvidence_priceMissing))
+        f?.fuelFormulaVersion?.let { InfoRow(stringResource(R.string.trip_fuelEvidence_formula), it) }
+        Text(stringResource(R.string.trip_fuelEvidence_disclaimer), fontSize = 12.sp, color = ViimColors.muted)
+    }
+}
+
+private object FuelPriceFormat { fun text(v: Double) = com.yamstack.viim.ui.profile.FuelPriceEditorPolicy.priceText(v) }
 
 private val QualityConfidence.labelRes get() = when (this) {
     QualityConfidence.RELIABLE -> R.string.trip_quality_confidence_reliable

@@ -41,7 +41,7 @@ class ActiveTripDraftDaoTest {
             old.execSQL("INSERT INTO active_trip_samples VALUES ('point', 'draft', 1, 2, 12.3, -1.5, 50.0, 5.0, 1.0, 300.0, 3.0, 2)")
             old.version = 1
         }
-        val migrated = Room.databaseBuilder(context, ViimDatabase::class.java, name).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).allowMainThreadQueries().build()
+        val migrated = Room.databaseBuilder(context, ViimDatabase::class.java, name).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).allowMainThreadQueries().build()
         try {
             val dao = migrated.activeTripDraftDao()
             assertEquals("draft", dao.drafts().single().id)

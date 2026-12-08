@@ -2,6 +2,8 @@ package com.yamstack.viim.trip
 
 import com.yamstack.viim.core.*
 import com.yamstack.viim.diagnostics.ViimDiagnostics
+import com.yamstack.viim.fuel.*
+import com.yamstack.viim.profile.UserProfile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.time.LocalDate
@@ -24,8 +26,6 @@ data class TripManagerState(
     val hasPersistenceError: Boolean = false
 )
 
-/** Calcul de carburant injecté (le catalogue refuse les modèles inconnus : null = indisponible). */
-fun interface FuelEstimator { fun litersFor(distanceKm: Double, vehicle: VehicleType): Pair<Double, String>? }
 
 /**
  * Portage de `TripManager.swift`. Ordre des portes identique à iOS : doublon,
@@ -33,10 +33,10 @@ fun interface FuelEstimator { fun litersFor(distanceKm: Double, vehicle: Vehicle
  */
 class TripManager(
     private val store: TripStore,
-    private val fuel: FuelEstimator = FuelEstimator { _, _ -> null },
+    private val fillUps: FuelFillUpStore? = null,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
     private val now: () -> Long = System::currentTimeMillis
-) {
+) : TripFuelCostPersisting {
     private val _state = MutableStateFlow(TripManagerState())
     val state: StateFlow<TripManagerState> = _state
     var lastPersistenceOutcome: TripPersistenceOutcome? = null
@@ -55,10 +55,43 @@ class TripManager(
         }
     }
 
+    /** Miroir de `TripManager.calibratedFuelProfile` : la calibration par pleins prime sur la référence. */
+    fun calibratedFuelProfile(profile: UserProfile): VehicleFuelProfile? {
+        val base = VehicleFuelCatalog.profile(profile) ?: return null
+        val calibration = runCatching { fillUps?.calibration(profile, base) }.getOrNull() ?: return base
+        return VehicleFuelProfile(base.vehicleType, profile.vehicleFuelType ?: base.fuelType, base.canonicalName, calibration.litersPer100Km,
+            confidence = MetricConfidence.PARTIAL, sourceIdentifier = calibration.sourceIdentifier,
+            referenceResolution = VehicleFuelReferenceResolution.CALIBRATED_FULL_TANK, calibrationEvidence = calibration)
+    }
+
+    /** Miroir de `persistVerifiedOfficialFuelCost`. */
+    override fun persistVerifiedOfficialFuelCost(tripID: String, settings: FuelSettings, match: VerifiedFuelPriceGeographyMatch): Boolean {
+        val updated = store.applyVerifiedOfficialFuelCost(tripID, settings, match)
+        if (updated) { ViimDiagnostics.log("trip.fuelCost.enriched id=$tripID version=${match.version}"); refresh() }
+        return updated
+    }
+
+    fun fuelCalibration(profile: UserProfile): FuelCalibrationEvidence? =
+        runCatching { fillUps?.calibration(profile, VehicleFuelCatalog.profile(profile)) }.getOrNull()
+
+    fun fuelFillUps(profile: UserProfile, limit: Int = 20): List<FuelFillUpRecord> = fillUps?.records(profile, limit).orEmpty()
+
+    fun recordFullTankFillUp(profile: UserProfile, odometerKm: Double, liters: Double, fullTankConfirmed: Boolean,
+                             occurredAtMs: Long = now()): FuelFillUpRecord {
+        val store = fillUps ?: throw IllegalStateException("fuelFillUps unavailable")
+        val record = store.recordFullTank(profile, odometerKm, liters, fullTankConfirmed, occurredAtMs, now())
+        ViimDiagnostics.log("fuel.fillUp.saved odometerKm=${record.odometerKm.toInt()} liters=${String.format(java.util.Locale.US, "%.2f", record.liters)}")
+        return record
+    }
+
+    fun deleteLatestFullTankFillUp(profile: UserProfile): FuelFillUpRecord? =
+        fillUps?.deleteLatestRecord(profile)?.also { ViimDiagnostics.log("fuel.fillUp.deleted odometerKm=${it.odometerKm.toInt()}") }
+
     fun persistCompletedTrip(trip: CompletedDetectedTrip, samples: List<LocationSample>, vehicle: VehicleType,
-                             role: TripRole = TripRole.CONDUCTEUR): TripPersistenceOutcome {
+                             role: TripRole = TripRole.CONDUCTEUR, fuelProfile: VehicleFuelProfile? = null,
+                             fuelSettings: FuelSettings? = null): TripPersistenceOutcome {
         val outcome = try {
-            persist(trip, samples, vehicle, role)
+            persist(trip, samples, vehicle, role, fuelProfile, fuelSettings)
         } catch (e: Exception) {
             ViimDiagnostics.log("trip.persist.failed")
             _state.value = _state.value.copy(hasPersistenceError = true)
@@ -68,7 +101,8 @@ class TripManager(
         return outcome
     }
 
-    private fun persist(trip: CompletedDetectedTrip, samples: List<LocationSample>, vehicle: VehicleType, role: TripRole): TripPersistenceOutcome {
+    private fun persist(trip: CompletedDetectedTrip, samples: List<LocationSample>, vehicle: VehicleType, role: TripRole,
+                        fuelProfile: VehicleFuelProfile?, fuelSettings: FuelSettings?): TripPersistenceOutcome {
         if (store.tripExists(trip.id)) { refresh(); return TripPersistenceOutcome.Duplicate }
         val quality = TripQualityV4.evaluate(trip.startedAtMs, trip.startedAtMs + trip.durationMs, samples, vehicle)
         val persistability = persistabilityReason(trip, samples, vehicle)
@@ -84,8 +118,7 @@ class TripManager(
             refresh(); return TripPersistenceOutcome.Rejected(reasons)
         }
         val scores = ScoreEngine.scores(samples, vehicle, trip.startedAtMs, trip.endedAtMs, quality.distanceMeters / 1000)
-        val fuelEstimate = fuel.litersFor(quality.distanceMeters / 1000, vehicle)
-        store.insertCompletedTrip(trip, samples, vehicle, role, quality, scores, fuelEstimate?.first, fuelEstimate?.second)
+        store.insertCompletedTrip(trip, samples, vehicle, role, quality, scores, fuelProfile, fuelSettings)
         ViimDiagnostics.log("trip.persisted distanceMeters=${trip.distanceMeters.toInt()} samples=${trip.sampleCount} score=${scores.global ?: -1} quality=${quality.score}")
         refresh()
         return TripPersistenceOutcome.Persisted

@@ -61,6 +61,7 @@ fun ProfilScreen(onBack: () -> Unit) {
             Text(stringResource(R.string.profile_odometer_help), fontSize = 12.sp, color = ViimColors.muted)
             message?.let { Text(stringResource(it), fontSize = 13.sp) }
         }
+        ProfileFuelSections(p)
         ViimCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
