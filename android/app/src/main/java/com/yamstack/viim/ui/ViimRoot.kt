@@ -14,18 +14,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.yamstack.viim.R
+import com.yamstack.viim.ui.design.ViimColors
 
-private val Navy = Color(0xFF1A3A5C)
-private val Blue = Color(0xFF2E75B6)
-private val Green = Color(0xFF217346)
-private val Red = Color(0xFFC00000)
+private val Navy = ViimColors.navy
+private val Blue = ViimColors.blue
+private val Green = ViimColors.green
+private val Red = ViimColors.red
 
 @Composable
 fun ViimTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = lightColorScheme(primary = Navy, secondary = Blue, tertiary = Green), content = content)
 }
 
-private enum class ViimTab(@StringRes val label: Int, val icon: @Composable () -> Unit, val tint: Color) {
+private enum class ViimTab(@param:StringRes val label: Int, val icon: @Composable () -> Unit, val tint: Color) {
     ACCUEIL(R.string.tab_home, { Icon(Icons.Default.Home, null) }, Navy),
     CONDUITE(R.string.tab_driving, { Icon(Icons.Default.DirectionsCar, null) }, Blue),
     ASSISTANCE(R.string.tab_assistance, { Icon(Icons.Default.Warning, null) }, Red),

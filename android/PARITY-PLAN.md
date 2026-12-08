@@ -11,7 +11,7 @@ Statuts : **fait** = implémenté et vérifié ; **écart assumé** = différenc
 | `ios/Viim/App/RootTabView.swift` | `android/app/src/main/java/com/yamstack/viim/app/RootTabView.kt` — `RootTabView` | Activity unique, Compose | restant — parité et tests non démontrés |
 | `ios/Viim/App/ViimApp.swift` | `android/app/src/main/java/com/yamstack/viim/app/ViimApp.kt` — `ViimApp` | Activity unique, Compose | restant — parité et tests non démontrés |
 | `ios/Viim/DesignSystem/ViimCard.swift` | `android/app/src/main/java/com/yamstack/viim/ui/design/ViimCard.kt` — `ViimCard` | Compose Material 3 | restant — parité et tests non démontrés |
-| `ios/Viim/DesignSystem/ViimColors.swift` | `android/app/src/main/java/com/yamstack/viim/ui/design/ViimColors.kt` — `ViimColors` | Compose Material 3 | restant — parité et tests non démontrés |
+| `ios/Viim/DesignSystem/ViimColors.swift` | `android/app/src/main/java/com/yamstack/viim/ui/design/ViimColors.kt` — `ViimColors` | Compose Material 3 | fait — palette iOS portée |
 | `ios/Viim/Features/Accueil/AccueilView.swift` | `android/app/src/main/java/com/yamstack/viim/ui/home/AccueilView.kt` — `AccueilView` | Compose, Maps Compose | restant — parité et tests non démontrés |
 | `ios/Viim/Features/Assistance/AssistanceView.swift` | `android/app/src/main/java/com/yamstack/viim/ui/assistance/AssistanceView.kt` — `AssistanceView` | Compose, intents téléphone, Maps Compose | restant — parité et tests non démontrés |
 | `ios/Viim/Features/Conduite/ConduiteView.swift` | `android/app/src/main/java/com/yamstack/viim/ui/driving/ConduiteView.kt` — `ConduiteView` | Compose, Maps Compose | restant — parité et tests non démontrés |
@@ -46,7 +46,7 @@ Statuts : **fait** = implémenté et vérifié ; **écart assumé** = différenc
 | `ios/Viim/Services/TripReliability.swift` | `android/app/src/main/java/com/yamstack/viim/trip/TripReliability.kt` — `TripReliability` | Kotlin/JVM | restant — parité et tests non démontrés |
 | `ios/Viim/Services/VehicleFuelCatalog.swift` | `android/app/src/main/java/com/yamstack/viim/fuel/VehicleFuelCatalog.kt` — `VehicleFuelCatalog` | catalogue avec provenance, refus des variantes inconnues | restant — parité et tests non démontrés |
 | `ios/Viim/Services/VehiclePhotoCatalog.swift` | `android/app/src/main/java/com/yamstack/viim/vehicle/VehiclePhotoCatalog.kt` — `VehiclePhotoCatalog` | ressources locales, attributions et licences | restant — parité et tests non démontrés |
-| `ios/Viim/Services/VehicleType.swift` | `android/app/src/main/java/com/yamstack/viim/domain/VehicleType.kt` — `VehicleType` | Kotlin/JVM | restant — parité et tests non démontrés |
+| `ios/Viim/Services/VehicleType.swift` | `android/app/src/main/java/com/yamstack/viim/core/ViimContracts.kt` — `VehicleType` ; `ui/design/VehicleTypePresentation.kt` | Kotlin, ressources et icônes Material | écart assumé — icônes Material à la place des symboles SF ; valeurs et libellés portés |
 | `ios/Viim/Services/ViimDiagnostics.swift` | `android/app/src/main/java/com/yamstack/viim/diagnostics/ViimDiagnostics.kt` — `ViimDiagnostics` | journal local sans coordonnées GPS | restant — parité et tests non démontrés |
 
 ## Tests
