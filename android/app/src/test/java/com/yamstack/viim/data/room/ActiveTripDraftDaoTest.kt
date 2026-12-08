@@ -1,5 +1,6 @@
 package com.yamstack.viim.data.room
 
+import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
@@ -27,5 +28,30 @@ class ActiveTripDraftDaoTest {
         dao.deleteDraft("draft")
         assertTrue(dao.drafts().isEmpty())
         assertEquals(listOf(sample), dao.samples("draft"))
+    }
+    @Test fun migrationFromVersionOnePreservesDraftAndSample() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration-test.db"
+        context.deleteDatabase(name)
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { old ->
+            old.execSQL("CREATE TABLE IF NOT EXISTS `active_trip_drafts` (`id` TEXT NOT NULL, `startedAtMs` INTEGER NOT NULL, `lastUpdatedAtMs` INTEGER NOT NULL, `lastMovingAtMs` INTEGER NOT NULL, `distanceMeters` REAL NOT NULL, `sampleCount` INTEGER NOT NULL, `vehicleType` TEXT NOT NULL, `createdAtMs` INTEGER NOT NULL, `phase` TEXT NOT NULL, PRIMARY KEY(`id`))")
+            old.execSQL("CREATE TABLE IF NOT EXISTS `active_trip_samples` (`id` TEXT NOT NULL, `tripId` TEXT NOT NULL, `timestampMs` INTEGER NOT NULL, `receivedAtMs` INTEGER NOT NULL, `latitude` REAL NOT NULL, `longitude` REAL NOT NULL, `speedKmh` REAL NOT NULL, `horizontalAccuracyMeters` REAL NOT NULL, `speedAccuracyMetersPerSecond` REAL, `altitudeMeters` REAL, `verticalAccuracyMeters` REAL NOT NULL, `createdAtMs` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+            old.execSQL("CREATE INDEX IF NOT EXISTS `index_active_trip_samples_tripId` ON `active_trip_samples` (`tripId`)")
+            old.execSQL("INSERT INTO active_trip_drafts VALUES ('draft', 1, 2, 2, 100.0, 1, 'voiture', 1, 'candidate')")
+            old.execSQL("INSERT INTO active_trip_samples VALUES ('point', 'draft', 1, 2, 12.3, -1.5, 50.0, 5.0, 1.0, 300.0, 3.0, 2)")
+            old.version = 1
+        }
+        val migrated = Room.databaseBuilder(context, ViimDatabase::class.java, name).addMigrations(MIGRATION_1_2).allowMainThreadQueries().build()
+        try {
+            val dao = migrated.activeTripDraftDao()
+            assertEquals("draft", dao.drafts().single().id)
+            assertEquals(300.0, dao.samples("draft").single().altitudeMeters!!, .001)
+            val outcome = TripCaptureOutcomeEntity("result", "draft", 3, "rejected", "gps", "recovery", 1)
+            dao.addOutcome(outcome)
+            assertEquals(listOf(outcome), dao.outcomes("draft"))
+        } finally {
+            migrated.close()
+            context.deleteDatabase(name)
+        }
     }
 }
