@@ -103,6 +103,8 @@ private fun DrivingStyleDetail(s: DrivingSummary, onBack: () -> Unit) {
                     MetricTile(String.format(Locale.FRANCE, "%.0f", s.totalKm), stringResource(R.string.driving_hero_distance_label), Modifier.weight(1f))
                     MetricTile(ViimFormat.duration(context, s.totalDurationSec), stringResource(R.string.driving_hero_duration_label), Modifier.weight(1f))
                 }
+                // Espace explicite : l'anneau touchait la tuile « Durée » (QA 2026-12-08).
+                Spacer(Modifier.width(10.dp))
                 ScoreRing(s.avgScore)
             }
         }
