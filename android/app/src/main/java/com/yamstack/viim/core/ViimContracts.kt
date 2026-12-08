@@ -36,7 +36,9 @@ data class LocationSample(
     val speedKmh: Double,
     val horizontalAccuracyMeters: Float,
     val speedAccuracyMetersPerSecond: Float?,
-    val receivedAtMs: Long = timestampMs
+    val receivedAtMs: Long = timestampMs,
+    val altitudeMeters: Double? = null,
+    val verticalAccuracyMeters: Double = -1.0
 )
 
 data class TripScores(

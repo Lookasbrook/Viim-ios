@@ -27,4 +27,18 @@ class DrivingDynamicsPartialTests {
         assertEquals(1.0, DrivingDynamics.speedFuelConsumptionFactor(72.5), .000001)
         assertEquals(1.025, DrivingDynamics.speedFuelConsumptionFactor(58.75), .000001)
     }
+    @Test fun elevationKeepsOnlyConservativeClimbAndRejectsNoise() {
+        fun points(noise: Boolean, accuracy: Double) = (0..6).map { index ->
+            LocationSample(index * 20_000L, 12.3714 + index * .0018, -1.5197, 36.0, 5f, 1f,
+                altitudeMeters = if (noise) 300.0 + index % 2 else 300.0 + index * 10, verticalAccuracyMeters = accuracy)
+        }
+        val climb = ElevationProfileAnalyzer.profile(points(false, 3.0), 1.2)!!
+        assertTrue(climb.gainMeters > 38 && climb.gainMeters < 45)
+        assertEquals(0.0, climb.lossMeters, .001)
+        assertTrue(climb.coverageRatio > .9)
+        val noise = ElevationProfileAnalyzer.profile(points(true, 5.0), 1.2)!!
+        assertEquals(0.0, noise.gainMeters, .001)
+        assertEquals(0.0, noise.lossMeters, .001)
+        assertNull(ElevationProfileAnalyzer.profile(points(false, 30.0), 1.2))
+    }
 }
