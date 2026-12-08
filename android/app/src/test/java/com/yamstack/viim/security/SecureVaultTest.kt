@@ -26,4 +26,15 @@ class SecureVaultTest {
         assertThrows(Exception::class.java) { vault.loadMedical() }
         vault.deleteMedical(); assertNull(vault.loadMedical())
     }
+
+    // Regression: ISSUE-003 — un coffre sans contact affichait « Contacts indisponibles » au lieu de « À configurer »
+    // Found by /qa on 2026-12-08
+    // Report: ~/.gstack/projects/Lookasbrook-Viim-ios/qa-reports/run-20261208T040941Z/qa-report-viim-android-2026-12-08.md
+    @Test fun vaultWithoutSavedContactsReportsEmptyListNotUnavailable() {
+        val vault = SecureVault.forTesting(temp.root, SecretKeySpec(ByteArray(32) { it.toByte() }, "AES"))
+        assertEquals(emptyList<EmergencyContact>(), vault.loadContacts())
+        val snapshot = com.yamstack.viim.safety.ProtectionReadinessSnapshot.evaluate(
+            com.yamstack.viim.safety.LocationReadiness.READY, true, true, vault.loadContacts(), true)
+        assertEquals(com.yamstack.viim.safety.ManualAlertProtection.NotConfigured, snapshot.manualAlerts)
+    }
 }

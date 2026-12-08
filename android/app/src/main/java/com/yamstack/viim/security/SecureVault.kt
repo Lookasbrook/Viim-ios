@@ -54,10 +54,11 @@ class SecureVault private constructor(private val directory: File, private val k
         contacts.forEach { data.put(JSONObject().put("name", it.name).put("phoneNumber", it.phoneNumber)) }
         write("contacts", data.toString())
     }
-    @Synchronized fun loadContacts(): List<EmergencyContact>? = read("contacts")?.let {
+    /** Liste vide si aucun contact n'a jamais été enregistré ; une lecture illisible lève une exception (état « indisponible »). */
+    @Synchronized fun loadContacts(): List<EmergencyContact> = read("contacts")?.let {
         val data = JSONArray(it)
         List(data.length()) { index -> data.getJSONObject(index).let { item -> EmergencyContact(item.getString("name"), item.getString("phoneNumber")) } }
-    }
+    } ?: emptyList()
     private fun file(name: String) = File(directory, "viim-$name.v1")
     private fun hasRecord(name: String): Boolean =
         file(name).exists() || File(file(name).path + ".bak").exists() || File(file(name).path + ".new").exists()
