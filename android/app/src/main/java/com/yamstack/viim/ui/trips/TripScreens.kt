@@ -59,7 +59,7 @@ fun TripDetailScreen(trip: StoredTrip, onBack: () -> Unit) {
         BackHeader(stringResource(R.string.trip_detail_title), onBack)
         Text(ViimFormat.tripDate(trip.startMs), color = ViimColors.muted)
         if (!trip.isTrustedForDisplay) ViimCard {
-            Text(stringResource(R.string.trip_quality_needsReview_title), fontWeight = FontWeight.Bold, color = ViimColors.warning)
+            Text(stringResource(R.string.trip_quality_needsReview_title), fontWeight = FontWeight.Bold, color = ViimColors.warningText)
             Text(stringResource(R.string.trip_quality_needsReview_detail), fontSize = 13.sp)
         }
         ViimCard {

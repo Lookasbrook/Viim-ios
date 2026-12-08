@@ -28,7 +28,7 @@ fun ViimCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, conte
     ) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content) }
 }
 
-enum class ChipStyle(val fg: Color) { SUCCESS(ViimColors.success), WARNING(ViimColors.warning), DANGER(ViimColors.danger), NEUTRAL(ViimColors.blue) }
+enum class ChipStyle(val fg: Color) { SUCCESS(ViimColors.success), WARNING(ViimColors.warningText), DANGER(ViimColors.danger), NEUTRAL(ViimColors.blue) }
 
 @Composable
 fun ViimChip(text: String, style: ChipStyle) {

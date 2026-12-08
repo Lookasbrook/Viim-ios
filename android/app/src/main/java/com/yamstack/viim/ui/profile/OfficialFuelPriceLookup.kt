@@ -26,7 +26,9 @@ object OfficialFuelPriceLookup {
         val graph = context.viim
         if (!fuelType.supportsLiquidFuelEstimate) return R.string.profile_fuelType_required to true
         val requestedAt = System.currentTimeMillis()
-        val location = freshLocation(context, requestedAt) ?: return R.string.profile_fuel_official_locationUnavailable to true
+        // Autorisation accordée mais pas de position (intérieur) : ne pas renvoyer l'utilisateur vers les réglages.
+        val location = freshLocation(context, requestedAt) ?: return (if (com.yamstack.viim.location.LocationTrackingService.hasFineLocation(context))
+            R.string.profile_fuel_official_noFix else R.string.profile_fuel_official_locationUnavailable) to true
         var country: String? = null; var region: String? = null; var locality: String? = null
         return try {
             val endpoint = AndroidTripEndpointLocalityResolver(context).resolve(location.first, location.second)

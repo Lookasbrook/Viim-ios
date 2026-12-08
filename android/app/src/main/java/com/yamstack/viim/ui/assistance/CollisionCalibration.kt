@@ -97,13 +97,13 @@ fun CollisionCalibrationReviewContent() {
     fun pct(r: Double?) = r?.let { String.format(Locale.FRANCE, "%.0f %%", it * 100) } ?: "--"
 
     ViimCard {
-        Text(stringResource(R.string.assistance_collisionCalibration_disclaimer), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ViimColors.warning)
+        Text(stringResource(R.string.assistance_collisionCalibration_disclaimer), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ViimColors.warningText)
     }
     ViimCard {
         Text(stringResource(R.string.assistance_collisionCalibration_coverage_title), fontWeight = FontWeight.Bold)
         val s = state.summary
         when {
-            state.coverageUnavailable -> Text(stringResource(R.string.assistance_collisionCalibration_coverage_unavailable), fontSize = 12.sp, color = ViimColors.warning)
+            state.coverageUnavailable -> Text(stringResource(R.string.assistance_collisionCalibration_coverage_unavailable), fontSize = 12.sp, color = ViimColors.warningText)
             s != null && s.sessionCount > 0 -> {
                 Metric(R.string.assistance_collisionCalibration_coverage_sessions, "${s.sessionCount}")
                 Metric(R.string.assistance_collisionCalibration_coverage_gps, pct(s.qualifiedGPSRatio))
@@ -136,7 +136,7 @@ fun CollisionCalibrationReviewContent() {
     error?.let { Text(stringResource(it), color = ViimColors.danger, fontSize = 12.sp) }
     when {
         state.unavailable -> ViimCard {
-            Text(stringResource(R.string.assistance_collisionCalibration_unavailable_title), fontWeight = FontWeight.Bold, color = ViimColors.warning)
+            Text(stringResource(R.string.assistance_collisionCalibration_unavailable_title), fontWeight = FontWeight.Bold, color = ViimColors.warningText)
             Text(stringResource(R.string.assistance_collisionCalibration_unavailable_detail), fontSize = 13.sp)
         }
         state.pending.isEmpty() -> ViimCard {

@@ -89,7 +89,7 @@ private fun AssistanceHome(snapshot: ProtectionReadinessSnapshot, open: (Assista
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.assistance_collectionHealth_title), fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             }
-            Text(stringResource(healthText), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = healthTint)
+            Text(stringResource(healthText), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (healthTint == ViimColors.warning) ViimColors.warningText else healthTint)
             Text(stringResource(R.string.assistance_collectionHealth_summary, h.summary.acceptedSampleHeartbeatCount, h.summary.persistedTripCount,
                 h.summary.rejectedTripCount, h.summary.recoveredTripCount), fontSize = 11.sp, color = ViimColors.muted)
         }

@@ -73,7 +73,7 @@ fun ConduiteScreen() {
         SectionTitle(stringResource(R.string.driving_portrait_title))
         Criteria(s)
         ViimCard {
-            Text(stringResource(R.string.driving_advice_title), fontWeight = FontWeight.Bold, color = ViimColors.warning)
+            Text(stringResource(R.string.driving_advice_title), fontWeight = FontWeight.Bold, color = ViimColors.warningText)
             Text(stringResource(R.string.driving_advice_detail), fontSize = 13.sp)
         }
         Spacer(Modifier.height(12.dp))

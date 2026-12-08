@@ -97,9 +97,9 @@ fun FuelSettingsSection(profile: UserProfile) {
             settings.priceSource == FuelPriceSource.OFFICIAL_PUBLIC_DATA && settings.canSnapshotCost(now) ->
                 Text(stringResource(R.string.profile_fuel_official_detail, settings.locality ?: stringResource(R.string.profile_fuel_official_localityUnknown),
                     settings.capturedAtMs?.let(ViimFormat::shortDate) ?: "—"), fontSize = 12.sp, color = ViimColors.success)
-            settings.priceSource == FuelPriceSource.OFFICIAL_PUBLIC_DATA -> Text(stringResource(R.string.profile_fuel_official_stale), fontSize = 12.sp, color = ViimColors.warning)
-            settings.priceSource != FuelPriceSource.USER_PROVIDED -> Text(stringResource(R.string.profile_fuel_unverified), fontSize = 12.sp, color = ViimColors.warning)
-            !settings.canSnapshotCost(now) -> Text(stringResource(R.string.profile_fuel_stale), fontSize = 12.sp, color = ViimColors.warning)
+            settings.priceSource == FuelPriceSource.OFFICIAL_PUBLIC_DATA -> Text(stringResource(R.string.profile_fuel_official_stale), fontSize = 12.sp, color = ViimColors.warningText)
+            settings.priceSource != FuelPriceSource.USER_PROVIDED -> Text(stringResource(R.string.profile_fuel_unverified), fontSize = 12.sp, color = ViimColors.warningText)
+            !settings.canSnapshotCost(now) -> Text(stringResource(R.string.profile_fuel_stale), fontSize = 12.sp, color = ViimColors.warningText)
         }
         feedback?.let { (msg, error) -> Text(stringResource(msg), fontSize = 13.sp, color = if (error) ViimColors.danger else ViimColors.success) }
     }
