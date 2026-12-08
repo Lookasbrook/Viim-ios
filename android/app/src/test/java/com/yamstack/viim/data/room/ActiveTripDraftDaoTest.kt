@@ -41,7 +41,7 @@ class ActiveTripDraftDaoTest {
             old.execSQL("INSERT INTO active_trip_samples VALUES ('point', 'draft', 1, 2, 12.3, -1.5, 50.0, 5.0, 1.0, 300.0, 3.0, 2)")
             old.version = 1
         }
-        val migrated = Room.databaseBuilder(context, ViimDatabase::class.java, name).addMigrations(MIGRATION_1_2).allowMainThreadQueries().build()
+        val migrated = Room.databaseBuilder(context, ViimDatabase::class.java, name).addMigrations(MIGRATION_1_2, MIGRATION_2_3).allowMainThreadQueries().build()
         try {
             val dao = migrated.activeTripDraftDao()
             assertEquals("draft", dao.drafts().single().id)
@@ -53,5 +53,12 @@ class ActiveTripDraftDaoTest {
             migrated.close()
             context.deleteDatabase(name)
         }
+    }
+    @Test fun insufficientCoverageHidesScoreWithoutChangingStoredRecord() {
+        val trip = TripEntity("trip", 0, 100_000, 1.2, 100, "voiture", "conducteur", "partial", .79, 92, 90, 94, null, 92, "score-speed-fluidity-eco-v6-coverage", null, 100_000, false)
+        db.tripDao().insert(trip)
+        val stored = db.tripDao().byId("trip")!!
+        assertTrue(TripScoreVisibility.scores(stored).all { it == null })
+        assertEquals(92, db.tripDao().byId("trip")!!.score)
     }
 }

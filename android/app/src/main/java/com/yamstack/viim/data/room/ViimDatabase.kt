@@ -53,6 +53,42 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
+@Entity(tableName = "trips", indices = [Index("startedAtMs")])
+data class TripEntity(
+    @PrimaryKey val id: String,
+    val startedAtMs: Long,
+    val endedAtMs: Long,
+    val distanceKm: Double,
+    val durationSec: Long,
+    val vehicleType: String,
+    val role: String,
+    val qualityConfidence: String,
+    val coverageRatio: Double?,
+    val score: Int?,
+    val speedScore: Int?,
+    val fluidityScore: Int?,
+    val vigilanceScore: Int?,
+    val ecoScore: Int?,
+    val scoreFormulaVersion: String,
+    val routeJson: String?,
+    val createdAtMs: Long,
+    val synced: Boolean
+)
+
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `trips` (`id` TEXT NOT NULL, `startedAtMs` INTEGER NOT NULL, `endedAtMs` INTEGER NOT NULL, `distanceKm` REAL NOT NULL, `durationSec` INTEGER NOT NULL, `vehicleType` TEXT NOT NULL, `role` TEXT NOT NULL, `qualityConfidence` TEXT NOT NULL, `coverageRatio` REAL, `score` INTEGER, `speedScore` INTEGER, `fluidityScore` INTEGER, `vigilanceScore` INTEGER, `ecoScore` INTEGER, `scoreFormulaVersion` TEXT NOT NULL, `routeJson` TEXT, `createdAtMs` INTEGER NOT NULL, `synced` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_trips_startedAtMs` ON `trips` (`startedAtMs`)")
+    }
+}
+
+@Dao
+interface TripDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT) fun insert(trip: TripEntity)
+    @Query("SELECT * FROM trips WHERE id = :id LIMIT 1") fun byId(id: String): TripEntity?
+    @Query("SELECT * FROM trips WHERE startedAtMs >= :since ORDER BY startedAtMs DESC") fun since(since: Long): List<TripEntity>
+}
+
 @Dao
 interface ActiveTripDraftDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun saveDraft(draft: ActiveTripDraftEntity)
@@ -67,14 +103,15 @@ interface ActiveTripDraftDao {
     @Query("SELECT * FROM trip_capture_outcomes ORDER BY createdAtMs DESC") fun allOutcomes(): List<TripCaptureOutcomeEntity>
 }
 
-@Database(entities = [ActiveTripDraftEntity::class, ActiveTripSampleEntity::class, TripCaptureOutcomeEntity::class], version = 2, exportSchema = false)
+@Database(entities = [ActiveTripDraftEntity::class, ActiveTripSampleEntity::class, TripCaptureOutcomeEntity::class, TripEntity::class], version = 3, exportSchema = false)
 abstract class ViimDatabase : RoomDatabase() {
     abstract fun activeTripDraftDao(): ActiveTripDraftDao
+    abstract fun tripDao(): TripDao
 
     companion object {
         fun open(context: Context): ViimDatabase =
             Room.databaseBuilder(context.applicationContext, ViimDatabase::class.java, "viim.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }
