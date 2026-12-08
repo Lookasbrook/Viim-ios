@@ -38,6 +38,8 @@ import kotlinx.coroutines.flow.StateFlow
 class LocationTrackingService : Service() {
     private val fused by lazy { LocationServices.getFusedLocationProviderClient(this) }
     private val handler = Handler(Looper.getMainLooper())
+    /** Mode de la demande active ; null si aucune demande n'est enregistrée auprès de Fused. */
+    private var requestedEconomy: Boolean? = null
     private val failsafe = object : Runnable {
         override fun run() {
             val graph = viim
@@ -97,11 +99,16 @@ class LocationTrackingService : Service() {
             .setMinUpdateDistanceMeters(if (economy) 25f else 10f)
             .setMaxUpdateDelayMillis(0)
             .setWaitForAccurateLocation(false).build()
-        try {
+        // Chaque démarrage du service (permission, ouverture, réveil) rappelle onStartCommand :
+        // une seule demande Fused doit rester active, sinon chaque point est livré plusieurs fois.
+        if (requestedEconomy != economy) try {
+            if (requestedEconomy != null) fused.removeLocationUpdates(callback)
             fused.requestLocationUpdates(request, callback, Looper.getMainLooper())
-                .addOnFailureListener { ViimDiagnostics.log("location.updates.failed"); stopSelf() }
+                .addOnFailureListener { requestedEconomy = null; ViimDiagnostics.log("location.updates.failed"); stopSelf() }
+            requestedEconomy = economy
             ViimDiagnostics.log("location.monitoring.start economy=$economy source=${intent?.getStringExtra(EXTRA_SOURCE) ?: "unknown"}")
         } catch (_: SecurityException) { stopSelf(startId); return START_NOT_STICKY }
+        else ViimDiagnostics.log("location.monitoring.alreadyActive economy=$economy source=${intent?.getStringExtra(EXTRA_SOURCE) ?: "unknown"}")
         handler.removeCallbacks(failsafe)
         handler.postDelayed(failsafe, FAILSAFE_INTERVAL_MS)
         _running.value = true
@@ -112,6 +119,7 @@ class LocationTrackingService : Service() {
 
     override fun onDestroy() {
         fused.removeLocationUpdates(callback)
+        requestedEconomy = null
         handler.removeCallbacks(failsafe)
         _running.value = false
         viim.collisionShadowMonitor.setLocationCollectionActive(false)
