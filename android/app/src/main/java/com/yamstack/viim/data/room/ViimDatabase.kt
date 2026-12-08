@@ -58,10 +58,13 @@ interface ActiveTripDraftDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun saveDraft(draft: ActiveTripDraftEntity)
     @Insert(onConflict = OnConflictStrategy.ABORT) fun addSample(sample: ActiveTripSampleEntity)
     @Query("SELECT * FROM active_trip_drafts ORDER BY startedAtMs") fun drafts(): List<ActiveTripDraftEntity>
+    @Query("SELECT * FROM active_trip_drafts WHERE id = :tripId LIMIT 1") fun draft(tripId: String): ActiveTripDraftEntity?
     @Query("SELECT * FROM active_trip_samples WHERE tripId = :tripId ORDER BY timestampMs, createdAtMs") fun samples(tripId: String): List<ActiveTripSampleEntity>
     @Query("DELETE FROM active_trip_drafts WHERE id = :tripId") fun deleteDraft(tripId: String)
-    @Insert(onConflict = OnConflictStrategy.ABORT) fun addOutcome(outcome: TripCaptureOutcomeEntity)
+    @Query("DELETE FROM active_trip_samples WHERE tripId = :tripId") fun deleteSamples(tripId: String)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun addOutcome(outcome: TripCaptureOutcomeEntity)
     @Query("SELECT * FROM trip_capture_outcomes WHERE tripId = :tripId") fun outcomes(tripId: String): List<TripCaptureOutcomeEntity>
+    @Query("SELECT * FROM trip_capture_outcomes ORDER BY createdAtMs DESC") fun allOutcomes(): List<TripCaptureOutcomeEntity>
 }
 
 @Database(entities = [ActiveTripDraftEntity::class, ActiveTripSampleEntity::class, TripCaptureOutcomeEntity::class], version = 2, exportSchema = false)
