@@ -791,6 +791,12 @@ final class VehicleFuelCatalogTests: XCTestCase {
         XCTAssertEqual(estimate?.confidence, .reliable)
     }
 
+    // Regression: un prix aberrant faisait planter `Int(_:)` à la fin d'un trajet (QA Codex 2026-12-08).
+    func testAbsurdFuelPriceYieldsNoCostInsteadOfCrashing() {
+        XCTAssertNil(FuelSettings(currency: .cad, pricePerLiter: 1e300).costMinorUnits(for: 40))
+        XCTAssertNil(FuelSettings(currency: .xof, pricePerLiter: .greatestFiniteMagnitude).costMinorUnits(for: 2))
+    }
+
     func testSupportedCurrenciesConvertLitersIntoTheirOwnMinorUnits() {
         XCTAssertEqual(FuelSettings(currency: .xof, pricePerLiter: 850).costMinorUnits(for: 1.25), 1_063)
         XCTAssertEqual(FuelSettings(currency: .cad, pricePerLiter: 1.70).costMinorUnits(for: 1.25), 213)

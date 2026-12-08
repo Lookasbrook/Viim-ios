@@ -58,6 +58,9 @@ final class MotionActivityService: ObservableObject {
     @Published private(set) var phase: MovementDetectionPhase = .waitingForMovement
     @Published private(set) var isAutoDetectionActive = false
 
+    /// Incrémenté à chaque démarrage et arrêt pour invalider les rappels en attente.
+    private var detectionGeneration = 0
+
     init(collectionHealthJournal: (any CollectionHealthJournaling)? = nil) {
         let queue = OperationQueue()
         queue.name = "com.yamstack.viim.motion-activity"
@@ -94,6 +97,8 @@ final class MotionActivityService: ObservableObject {
 
         phase = .waitingForMovement
         isAutoDetectionActive = true
+        detectionGeneration &+= 1
+        let generation = detectionGeneration
         ViimDiagnostics.log("motion.startAutoDetection vehicleType=\(vehicleType.rawValue)")
 
         manager.startActivityUpdates(to: queue) { [weak self] activity in
@@ -103,7 +108,9 @@ final class MotionActivityService: ObservableObject {
 
             let snapshot = MotionActivitySnapshot(activity: activity)
             Task { @MainActor in
-                guard let self else {
+                // Un rappel déjà en file après `stopAutoDetection` (ou un redémarrage) est ignoré :
+                // il réactiverait sinon une phase remise à zéro.
+                guard let self, self.isAutoDetectionActive, self.detectionGeneration == generation else {
                     return
                 }
                 if Self.isStrongVehicleMovementEvidence(
@@ -119,6 +126,7 @@ final class MotionActivityService: ObservableObject {
 
     func stopAutoDetection() {
         manager.stopActivityUpdates()
+        detectionGeneration &+= 1
         isAutoDetectionActive = false
         phase = .waitingForMovement
         ViimDiagnostics.log("motion.stopAutoDetection")

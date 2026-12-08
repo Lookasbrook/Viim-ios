@@ -14,6 +14,8 @@ enum ViimDiagnostics {
         log("app.launch version=\(version) build=\(build) sha=\(gitSHA) builtAt=\(buildDate)")
     }
 
+    private static let timestampFormatter = ISO8601DateFormatter()
+
     static func log(_ message: String) {
         logger.info("\(message, privacy: .public)")
         appendToDisk(message)
@@ -23,10 +25,11 @@ enum ViimDiagnostics {
     }
 
     private static func appendToDisk(_ message: String) {
-        let timestamp = ISO8601DateFormatter().string(from: Date())
-        let line = "\(timestamp) \(message)\n"
+        let now = Date()
 
         ioQueue.async {
+            // Formateur partagé, utilisé uniquement sur la file série (il n'est pas thread-safe pour l'écriture).
+            let line = "\(timestampFormatter.string(from: now)) \(message)\n"
             guard let data = line.data(using: .utf8),
                   let url = diagnosticsLogURL() else {
                 return
@@ -44,8 +47,10 @@ enum ViimDiagnostics {
 
                 let handle = try FileHandle(forWritingTo: url)
                 defer { try? handle.close() }
-                handle.seekToEndOfFile()
-                handle.write(data)
+                // API qui lève des erreurs Swift : l'ancienne `write(_:)` lève une NSException
+                // non rattrapable (plantage) quand le disque est plein.
+                try handle.seekToEnd()
+                try handle.write(contentsOf: data)
                 trimIfNeeded(url: url)
             } catch {
                 logger.error("diagnostics.disk.write.failed")

@@ -163,7 +163,7 @@ enum ScoreEngine {
         let eventPenalty = eventsPer10Km * abruptEventPenaltyPer10Km
         let rmsExcess = max(0, dynamics.accelerationRms - fluidityRmsFloor)
         let rmsPenalty = rmsExcess * fluidityRmsPenaltyFactor
-        return clampedScore(100 - Int((eventPenalty + rmsPenalty).rounded()))
+        return clampedScore(100 - (eventPenalty + rmsPenalty))
     }
 
     /// Eco-conduite : derive du multiplicateur carburant. Une conduite au
@@ -175,7 +175,7 @@ enum ScoreEngine {
         }
 
         let overconsumption = max(0, dynamics.fuelConsumptionMultiplier - 1.0)
-        return clampedScore(100 - Int((overconsumption * 120).rounded()))
+        return clampedScore(100 - overconsumption * 120)
     }
 
     private static func speedScore(maxSpeedKmh: Double, vehicleType: VehicleType) -> Int? {
@@ -186,7 +186,7 @@ enum ScoreEngine {
         }
 
         let excessKmh = max(0, maxSpeedKmh - speedLimitKmh(for: vehicleType) - speedToleranceKmh)
-        return clampedScore(100 - Int((excessKmh * speedPenaltyPerKmh).rounded()))
+        return clampedScore(100 - excessKmh * speedPenaltyPerKmh)
     }
 
     private static func speedLimitKmh(for vehicleType: VehicleType) -> Double {
@@ -211,5 +211,11 @@ enum ScoreEngine {
 
     private static func clampedScore(_ value: Int) -> Int {
         min(100, max(0, value))
+    }
+
+    /// Borne en Double avant conversion : `Int(_:)` plante sur une valeur infinie ou hors plage.
+    private static func clampedScore(_ value: Double) -> Int? {
+        guard value.isFinite else { return nil }
+        return Int(min(100, max(0, value)).rounded())
     }
 }
