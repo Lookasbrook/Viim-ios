@@ -64,10 +64,8 @@ fun AccueilScreen(readiness: LocationReadiness, snapshot: ProtectionReadinessSna
     val foreground = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         graph.profiles.locationPermissionAsked = true; onRefreshPermissions()
         LocationTrackingService.start(context, "permissionGranted")
-        val missing = companionPermissions().filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
-        if (LocationTrackingService.hasFineLocation(context) && missing.isNotEmpty()) companions.launch(missing.toTypedArray())
     }
-    // Installations antérieures : une seule demande, une fois la localisation accordée.
+    // Une seule demande, dès que la localisation est accordée (nouvelle installation comme mise à jour).
     LaunchedEffect(readiness, missingCompanions) {
         if (missingCompanions.isNotEmpty() && !graph.profiles.companionPermissionsAsked && LocationTrackingService.hasFineLocation(context))
             companions.launch(missingCompanions.toTypedArray())
