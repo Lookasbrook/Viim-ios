@@ -2,6 +2,7 @@ package com.yamstack.viim.parity
 
 import com.yamstack.viim.core.LocationSample
 import com.yamstack.viim.location.LiveLocationState
+import com.yamstack.viim.location.LocationValidity
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -24,5 +25,13 @@ class LiveLocationStateTest {
     @Test fun clearRemovesPublishedEvidence() {
         val state = LiveLocationState(); state.ingest(sample(1_000, 1_000, 36.0)); state.clear()
         assertNull(state.latestLocation); assertNull(state.currentSpeedKmh(1_000))
+    }
+    @Test fun rejectsInvalidAccuracyCoordinatesAndTimestamp() {
+        assertTrue(LocationValidity.isUsable(45.0, -73.0, 5f, 100_000, 100_000))
+        assertFalse(LocationValidity.isUsable(45.0, -73.0, null, 100_000, 100_000))
+        assertFalse(LocationValidity.isUsable(45.0, -73.0, 101f, 100_000, 100_000))
+        assertFalse(LocationValidity.isUsable(Double.NaN, -73.0, 5f, 100_000, 100_000))
+        assertFalse(LocationValidity.isUsable(45.0, -73.0, 5f, 0, 900_001))
+        assertFalse(LocationValidity.isUsable(45.0, -73.0, 5f, 105_001, 100_000))
     }
 }

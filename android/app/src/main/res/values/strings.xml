@@ -2,7 +2,7 @@
     <string name="app_name">Viim</string>
     <string name="tracking_channel">Suivi des trajets</string>
     <string name="tracking_notification_title">Suivi Viim actif</string>
-    <string name="tracking_notification_body">Viim enregistre votre trajet avec votre accord.</string>
+    <string name="tracking_notification_body">La localisation est active pour votre suivi.</string>
     <string name="vehicle_type_moto">Moto</string>
     <string name="vehicle_type_car">Voiture</string>
     <string name="vehicle_type_bicycle">Vélo</string>
