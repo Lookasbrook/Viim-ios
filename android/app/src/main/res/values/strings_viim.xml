@@ -579,6 +579,7 @@
     <string name="profile_fuel_official_unavailable">Viim ne dispose actuellement d\'aucune source publique officielle qualifiée pour cette localité. Saisissez le prix affiché à la pompe : il restera identifié comme fourni par vous.</string>
     <string name="profile_fuel_official_failed">Le prix officiel n\'a pas pu être vérifié. Votre prix actuel est conservé.</string>
     <string name="profile_fuel_official_cached">Actualisation impossible. Le dernier prix officiel encore valide est conservé.</string>
+    <string name="profile_fuel_official_noFix">Aucune position GPS pour le moment. Réessayez à l\'extérieur ou saisissez le prix affiché à la pompe.</string>
     <string name="profile_fuel_official_locationUnavailable">Localisation précise indisponible. Vérifiez l\'autorisation puis réessayez.</string>
     <string name="profile_fuel_official_localityUnknown">Localité inconnue</string>
     <string name="profile_fuel_official_detail">Source publique officielle · %1$s · données du %2$s</string>
