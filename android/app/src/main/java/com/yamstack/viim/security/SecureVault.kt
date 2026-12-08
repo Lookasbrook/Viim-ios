@@ -22,6 +22,8 @@ data class MedicalProfile(val bloodType: String, val allergies: String, val cond
 class SecureVault private constructor(private val directory: File, private val keyProvider: (Boolean) -> SecretKey) {
     companion object {
         private const val KEY_ALIAS = "viim.secure.v1"
+        /** Miroir de `SecureEmergencyContactStore.maximumContacts`. */
+        const val MAXIMUM_CONTACTS = 4
         fun create(context: Context): SecureVault = SecureVault(context.noBackupFilesDir) { hasExistingData ->
             val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
@@ -47,7 +49,7 @@ class SecureVault private constructor(private val directory: File, private val k
     }
     @Synchronized fun deleteMedical() = AtomicFile(file("medical")).delete()
     @Synchronized fun saveContacts(contacts: List<EmergencyContact>) {
-        require(contacts.size <= 3)
+        require(contacts.size <= MAXIMUM_CONTACTS)
         val data = JSONArray()
         contacts.forEach { data.put(JSONObject().put("name", it.name).put("phoneNumber", it.phoneNumber)) }
         write("contacts", data.toString())

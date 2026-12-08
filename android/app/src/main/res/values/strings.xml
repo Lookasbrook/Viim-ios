@@ -3,17 +3,18 @@
     <string name="tracking_channel">Suivi des trajets</string>
     <string name="tracking_notification_title">Suivi Viim actif</string>
     <string name="tracking_notification_body">La localisation est active pour votre suivi.</string>
-    <string name="vehicle_type_moto">Moto</string>
     <string name="vehicle_type_car">Voiture</string>
     <string name="vehicle_type_bicycle">Vélo</string>
     <string name="vehicle_tracking_active">Suivi actif</string>
     <string name="tab_home">Accueil</string>
     <string name="tab_driving">Votre conduite</string>
-    <string name="tab_assistance">Assistance</string>
-    <string name="tab_prevention">Prévention</string>
     <string name="home_unavailable">Le suivi des trajets n’est pas encore disponible.</string>
     <string name="driving_unavailable">Vos scores seront disponibles lorsque les trajets et leur qualité GPS pourront être enregistrés.</string>
     <string name="assistance_unavailable">La détection automatique de collision et les alertes ne sont pas disponibles.</string>
     <string name="assistance_publisher">Viim est édité par YAMSTACK TECHNOLOGIE — Ouagadougou, Burkina Faso.</string>
     <string name="prevention_unavailable">Les rappels d’entretien ne sont pas encore disponibles.</string>
+    <string name="home_monitoring_permission_action">Autoriser la position</string>
+    <string name="assistance_consent_label">Mes contacts ont accepté de recevoir des messages WhatsApp de Viim.</string>
+    <string name="profile_batterySaving_title">Mode économie de batterie</string>
+    <string name="profile_batterySaving_detail">Réduit la fréquence GPS. Les trajets restent détectés, avec un tracé moins précis.</string>
 </resources>

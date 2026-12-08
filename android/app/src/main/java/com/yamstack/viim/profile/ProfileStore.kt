@@ -55,6 +55,10 @@ class ProfileStore(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean("viim.batterySaving", false)
         set(value) { prefs.edit().putBoolean("viim.batterySaving", value).apply() }
 
+    var locationPermissionAsked: Boolean
+        get() = prefs.getBoolean("viim.locationPermissionAsked", false)
+        set(value) { prefs.edit().putBoolean("viim.locationPermissionAsked", value).apply() }
+
     var contactsConsent: Boolean
         get() = prefs.getBoolean("viim.contactsConsent", false)
         set(value) { prefs.edit().putBoolean("viim.contactsConsent", value).apply() }
