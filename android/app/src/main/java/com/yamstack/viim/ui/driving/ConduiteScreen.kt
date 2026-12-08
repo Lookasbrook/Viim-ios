@@ -1,6 +1,9 @@
 package com.yamstack.viim.ui.driving
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -29,6 +32,9 @@ fun ConduiteScreen() {
     val context = LocalContext.current
     val state by context.viim.tripManager.state.collectAsState()
     val s = state.last30DaysSummary
+    var showStyle by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(showStyle) { showStyle = false }
+    if (showStyle) return DrivingStyleDetail(s) { showStyle = false }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.driving_title), fontSize = 28.sp, fontWeight = FontWeight.Bold, color = ViimColors.blue)
         ViimCard {
@@ -60,16 +66,51 @@ fun ConduiteScreen() {
         ViimCard {
             Row { Text(stringResource(R.string.driving_badges_title), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)); ViimChip(stringResource(R.string.driving_badges_status), ChipStyle.NEUTRAL) }
         }
+        Button(onClick = { showStyle = true }, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = ViimColors.blue)) {
+            Text(stringResource(R.string.driving_action_style), fontWeight = FontWeight.Bold)
+        }
         SectionTitle(stringResource(R.string.driving_portrait_title))
-        Criterion(stringResource(R.string.driving_criteria_speed), s.avgSpeedScore, stringResource(if (s.avgSpeedScore != null) R.string.driving_criteria_speed_detail_real else R.string.driving_criteria_speed_detail))
-        Criterion(stringResource(R.string.driving_criteria_smoothness), s.avgFluidityScore, stringResource(if (s.avgFluidityScore != null) R.string.driving_criteria_smoothness_detail_real else R.string.driving_criteria_smoothness_detail))
-        if (s.avgEcoScore != null) Criterion(stringResource(R.string.driving_criteria_eco), s.avgEcoScore, stringResource(R.string.driving_criteria_eco_detail_real))
-        Criterion(stringResource(R.string.driving_criteria_vigilance), null, stringResource(R.string.driving_criteria_vigilance_detail))
-        Text(stringResource(R.string.driving_portrait_explanation), fontSize = 12.sp, color = ViimColors.muted)
+        Criteria(s)
         ViimCard {
             Text(stringResource(R.string.driving_advice_title), fontWeight = FontWeight.Bold, color = ViimColors.warning)
             Text(stringResource(R.string.driving_advice_detail), fontSize = 13.sp)
         }
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun Criteria(s: DrivingSummary) {
+    Criterion(stringResource(R.string.driving_criteria_speed), s.avgSpeedScore, stringResource(if (s.avgSpeedScore != null) R.string.driving_criteria_speed_detail_real else R.string.driving_criteria_speed_detail))
+    Criterion(stringResource(R.string.driving_criteria_smoothness), s.avgFluidityScore, stringResource(if (s.avgFluidityScore != null) R.string.driving_criteria_smoothness_detail_real else R.string.driving_criteria_smoothness_detail))
+    if (s.avgEcoScore != null) Criterion(stringResource(R.string.driving_criteria_eco), s.avgEcoScore, stringResource(R.string.driving_criteria_eco_detail_real))
+}
+
+/** Portage de `DrivingStyleDetailView` : synthèse, portrait expliqué et critères mesurés. */
+@Composable
+private fun DrivingStyleDetail(s: DrivingSummary, onBack: () -> Unit) {
+    val context = LocalContext.current
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.onboarding_action_back)) }
+            Text(stringResource(R.string.driving_portrait_title), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = ViimColors.blue)
+        }
+        ViimCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MetricTile(s.includedTripCount.toString(), stringResource(R.string.driving_hero_trips_label), Modifier.weight(1f))
+                    MetricTile(String.format(Locale.FRANCE, "%.0f", s.totalKm), stringResource(R.string.driving_hero_distance_label), Modifier.weight(1f))
+                    MetricTile(ViimFormat.duration(context, s.totalDurationSec), stringResource(R.string.driving_hero_duration_label), Modifier.weight(1f))
+                }
+                ScoreRing(s.avgScore)
+            }
+        }
+        ViimCard {
+            Text(stringResource(R.string.driving_portrait_title), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text(stringResource(R.string.driving_portrait_explanation), color = ViimColors.muted)
+        }
+        Criteria(s)
         Spacer(Modifier.height(12.dp))
     }
 }

@@ -128,6 +128,25 @@ fun PreventionScreen() {
                 }
             }
         }
+        // Défi actif : parmi les 5 derniers trajets fiables, ceux sans excès de vitesse (score vitesse ≥ 90).
+        val challenge = state.recentTrips.take(5).count { it.isTrustedForDisplay && (it.speedScore ?: 0) >= 90 }
+        Surface(color = Color(0xFFEFFAF3), shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.EmojiEvents, null, tint = ViimColors.green, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.prevention_challenge_title), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ViimColors.green, modifier = Modifier.weight(1f))
+                    ViimChip(stringResource(if (challenge >= 5) R.string.prevention_challenge_done else R.string.prevention_challenge_active), if (challenge >= 5) ChipStyle.SUCCESS else ChipStyle.NEUTRAL)
+                }
+                Text(stringResource(R.string.prevention_challenge_detail), fontSize = 12.sp, color = ViimColors.muted)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    repeat(5) { index ->
+                        Surface(shape = androidx.compose.foundation.shape.CircleShape, color = if (index < challenge) ViimColors.green else Color(0xFFDDEFE4), modifier = Modifier.size(14.dp)) {}
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text(stringResource(R.string.prevention_challenge_progressFormat, challenge, 5), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ViimColors.muted)
+                }
+            }
+        }
         Spacer(Modifier.height(12.dp))
     }
 }
