@@ -29,7 +29,22 @@ import java.time.Year
 
 /** Validations identiques à `OnboardingView.swift`. */
 object OnboardingValidation {
-    fun identity(firstName: String, country: String?, phone: String) = firstName.isNotBlank() && country != null && BurkinaPhoneNumber.normalize(phone) != null
+    fun identity(firstName: String, country: String?, phone: String): Boolean {
+        val normalized = BurkinaPhoneNumber.normalize(phone) ?: return false
+        return firstName.isNotBlank() && country != null && countryMatches(country, normalized)
+    }
+    /** Miroir de `SupportedCountry.phonePrefix`. */
+    fun phonePrefix(country: String) = when (country) { "BF" -> "+226 "; "CA" -> "+1 "; else -> "+" }
+    /** Miroir de `SupportedCountry.matches(phoneNumber:)` sur un numéro normalisé. */
+    fun countryMatches(country: String, normalized: String) = when (country) {
+        "BF" -> normalized.startsWith("+226"); "CA" -> normalized.startsWith("+1")
+        else -> !normalized.startsWith("+226") && !normalized.startsWith("+1")
+    }
+    /** Miroir de `selectCountry` : remplace seulement un champ vide ou réduit à un indicatif connu. */
+    fun phoneAfterCountryChange(current: String, country: String): String =
+        if (current.isBlank() || current in listOf("BF", "CA", "other").map(::phonePrefix)) phonePrefix(country) else current
+    /** Miroir de `SupportedCountry.preferred(for:)`. */
+    fun preferredCountry(region: String?) = when (region) { "BF" -> "BF"; "CA" -> "CA"; else -> "other" }
     fun odometer(value: String): Double? = value.trim().takeIf { it.isNotEmpty() }?.replace(" ", "")?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 && it <= 2_000_000 }
     fun vehicle(type: VehicleType?, brand: String, model: String, year: String, fuel: VehicleFuelType?, odometer: String, currentYear: Int = Year.now().value): Boolean {
         type ?: return false
@@ -48,8 +63,8 @@ fun OnboardingScreen(onFinished: () -> Unit) {
     val graph = LocalContext.current.viim
     var step by remember { mutableIntStateOf(0) }
     var firstName by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("") }
-    var country by remember { mutableStateOf<String?>("BF") }
+    var country by remember { mutableStateOf<String?>(OnboardingValidation.preferredCountry(java.util.Locale.getDefault().country)) }
+    var phone by remember { mutableStateOf(OnboardingValidation.phonePrefix(country!!)) }
     var vehicle by remember { mutableStateOf<VehicleType?>(null) }
     var brand by remember { mutableStateOf("") }
     var model by remember { mutableStateOf("") }
@@ -60,7 +75,8 @@ fun OnboardingScreen(onFinished: () -> Unit) {
     var contactPhone by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<Int?>(null) }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    // safeDrawing : barre d'état, navigation gestuelle et clavier (l'onboarding passait sous l'heure, QA 2026-12-08).
+    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         LinearProgressIndicator(progress = { (step + 1) / 3f }, modifier = Modifier.fillMaxWidth(), color = ViimColors.navy)
         when (step) {
             0 -> {
@@ -69,7 +85,7 @@ fun OnboardingScreen(onFinished: () -> Unit) {
                 Text(stringResource(R.string.onboarding_identity_country_label), fontWeight = FontWeight.SemiBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("BF" to R.string.country_burkinaFaso, "CA" to R.string.country_canada, "other" to R.string.country_other).forEach { (code, label) ->
-                        FilterChip(country == code, { country = code }, label = { Text(stringResource(label)) })
+                        FilterChip(country == code, { country = code; phone = OnboardingValidation.phoneAfterCountryChange(phone, code) }, label = { Text(stringResource(label)) })
                     }
                 }
                 Field(R.string.onboarding_identity_phone_label, phone, KeyboardType.Phone, R.string.onboarding_identity_phone_placeholder) { phone = it }
