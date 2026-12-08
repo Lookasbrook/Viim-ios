@@ -8,7 +8,7 @@ class ScoreCoverageTests {
     private fun sample(ms: Long, speed: Double = 50.0, received: Long = ms) =
         LocationSample(ms, 45.0, -73.0, speed, 5f, 1f, received)
     private fun score(samples: List<LocationSample>, durationMs: Long) =
-        ScoreEngine.scores(samples, VehicleType.VOITURE, 0, durationMs)
+        ScoreEngine.scores(samples, VehicleType.VOITURE, 0, durationMs, 1.2)
 
     @Test fun receiptClockCannotInflateSparseGpsCoverage() {
         val samples = (0..10).map { sample(it * 1_000L, received = it * 10_000L) }
@@ -35,5 +35,14 @@ class ScoreCoverageTests {
     @Test fun partialOverspeedProducesIntermediateScore() {
         val samples = (0..20).map { sample(it * 5_000L, 95.0) } + (1..20).map { sample(100_000L + it * 5_000L, 118.0) }
         assertTrue(score(samples, 200_000).speed!! in 31..99)
+    }
+    @Test fun dynamicCriteriaAreAvailableForContinuousDriving() {
+        val samples = (0..300).map { sample(it * 2_000L, 60.0) }
+        val result = ScoreEngine.scores(samples, VehicleType.VOITURE, 0, 600_000, 10.0)
+        assertEquals(100, result.speed)
+        assertEquals(100, result.fluidity)
+        assertEquals(100, result.eco)
+        assertEquals(100, result.global)
+        assertNull(result.vigilance)
     }
 }

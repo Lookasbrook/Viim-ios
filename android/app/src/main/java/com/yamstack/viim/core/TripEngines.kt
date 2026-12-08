@@ -1,6 +1,7 @@
 package com.yamstack.viim.core
 
 import kotlin.math.*
+import com.yamstack.viim.sensors.DrivingDynamicsAnalyzer
 
 /** Règles volontairement identiques aux seuils définis dans TripReliability.swift. */
 object TripQualityEngine {
@@ -37,12 +38,12 @@ object TripQualityEngine {
     }
 }
 
-/** Score vitesse : couverture temporelle iOS build 52. Les autres critères restent indisponibles. */
+/** Score iOS : couverture temporelle GPS préalable et critères issus de la dynamique. */
 object ScoreEngine {
     const val version = "score-speed-fluidity-eco-v6-coverage"
     const val minimumTemporalCoverageRatio = 0.80
 
-    fun scores(samples: List<LocationSample>, vehicle: VehicleType, startMs: Long, endMs: Long): TripScores {
+    fun scores(samples: List<LocationSample>, vehicle: VehicleType, startMs: Long, endMs: Long, distanceKm: Double): TripScores {
         val duration = (endMs.toDouble() - startMs.toDouble()) / 1000.0
         if (!duration.isFinite() || duration <= 0) return TripScores.unavailable
         val valid = samples.filter {
@@ -71,6 +72,15 @@ object ScoreEngine {
         val meanExcess = if (overspeed > 0) excessIntegral / overspeed else 0.0
         val severity = (meanExcess / 12.0).coerceIn(0.6, 1.8)
         val speed = (100 - (overspeed / analyzed * 100 * severity).roundToInt()).coerceIn(0, 100)
-        return TripScores(global = speed, speed = speed, fluidity = null, vigilance = null, eco = null)
+        val bounded = samples.filter { it.timestampMs in startMs..endMs }
+        val dynamics = DrivingDynamicsAnalyzer.dynamics(bounded, vehicle, distanceKm)
+        val fluidity = dynamics?.abruptEventsPer10Km?.let { events ->
+            val penalty = events * 8.0 + max(0.0, dynamics.accelerationRms - 0.4) * 22.0
+            (100 - penalty.roundToInt()).coerceIn(0, 100)
+        }
+        val eco = dynamics?.let { (100 - (max(0.0, it.fuelConsumptionMultiplier - 1.0) * 120).roundToInt()).coerceIn(0, 100) }
+        val components = listOfNotNull(speed, fluidity, eco)
+        val global = components.average().roundToInt()
+        return TripScores(global = global, speed = speed, fluidity = fluidity, vigilance = null, eco = eco)
     }
 }

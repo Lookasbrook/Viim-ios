@@ -25,7 +25,7 @@ class TripEnginesTest {
     }
 
     @Test fun `un point isole ne produit pas de score`() {
-        val scores = ScoreEngine.scores(listOf(sample(0, 12.37, -1.52, 115.0)), VehicleType.MOTO, 0, 60_000)
+        val scores = ScoreEngine.scores(listOf(sample(0, 12.37, -1.52, 115.0)), VehicleType.MOTO, 0, 60_000, 1.0)
         assertNull(scores.speed)
     }
 }

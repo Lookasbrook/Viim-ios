@@ -18,7 +18,7 @@ class ViimRepository(context: Context) {
     fun recordDemoTrip(samples: List<LocationSample>, durationSeconds: Int): TripRecord? {
         val quality = TripQualityEngine.report(samples, durationSeconds, selectedVehicle)
         if (!quality.shouldPersist) return null
-        val scores = ScoreEngine.scores(samples, selectedVehicle, samples.first().timestampMs, samples.first().timestampMs + durationSeconds * 1_000L)
+        val scores = ScoreEngine.scores(samples, selectedVehicle, samples.first().timestampMs, samples.first().timestampMs + durationSeconds * 1_000L, (quality.distanceMeters ?: 0.0) / 1_000)
         return TripRecord(
             id = UUID.randomUUID().toString(), startDateMs = samples.first().timestampMs,
             endDateMs = samples.last().timestampMs, distanceKm = (quality.distanceMeters ?: 0.0) / 1_000,
