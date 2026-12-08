@@ -3,83 +3,171 @@ package com.yamstack.viim.location
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
-import com.google.android.gms.location.LocationCallback
-import com.google.android.gms.location.LocationRequest
-import com.google.android.gms.location.LocationResult
-import com.google.android.gms.location.LocationServices
-import com.google.android.gms.location.Priority
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.google.android.gms.location.*
+import com.yamstack.viim.MainActivity
 import com.yamstack.viim.R
+import com.yamstack.viim.app.viim
 import com.yamstack.viim.core.LocationSample
+import com.yamstack.viim.diagnostics.ViimDiagnostics
+import com.yamstack.viim.trip.TripDetector
+import com.yamstack.viim.trip.TripPhase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/** Only started by an explicit user action. Collection is not trip recording yet. */
+/**
+ * Collecte GPS en service de premier plan (équivalent du mode `location` en arrière-plan
+ * et de `CLServiceSession` sur iOS). Chaque point accepté alimente `TripDetector`, dont
+ * les écritures Room passent par l'exécuteur série du graphe. Un minuteur de sécurité
+ * ferme un trajet resté sans point depuis cinq minutes (`finishInactiveActiveTripIfNeeded`).
+ */
 class LocationTrackingService : Service() {
     private val fused by lazy { LocationServices.getFusedLocationProviderClient(this) }
+    private val handler = Handler(Looper.getMainLooper())
+    private val failsafe = object : Runnable {
+        override fun run() {
+            val graph = viim
+            graph.io.execute { graph.detector.finishInactiveTripIfNeeded(System.currentTimeMillis()); publishPhase() }
+            handler.postDelayed(this, FAILSAFE_INTERVAL_MS)
+        }
+    }
     private val callback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
-            if (ActivityCompat.checkSelfPermission(this@LocationTrackingService, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-                stopSelf()
-                return
-            }
+            if (!hasFineLocation(this@LocationTrackingService)) { ViimDiagnostics.log("location.permission.revoked"); stopSelf(); return }
             val received = System.currentTimeMillis()
-            result.locations.forEach { location ->
+            val graph = viim
+            result.locations.sortedBy { it.time }.forEach { location ->
                 if (!LocationValidity.isUsable(location.latitude, location.longitude,
-                    if (location.hasAccuracy()) location.accuracy else null, location.time, received)) return@forEach
-                val speed = if (location.hasSpeed() && location.speed.isFinite() && location.speed >= 0) location.speed * 3.6 else 0.0
-                val sample = LocationSample(location.time, location.latitude, location.longitude, speed,
-                    location.accuracy, if (location.hasSpeedAccuracy()) location.speedAccuracyMetersPerSecond else null,
-                    received, if (location.hasAltitude()) location.altitude else null,
-                    if (location.hasVerticalAccuracy()) location.verticalAccuracyMeters.toDouble() else -1.0)
-                synchronized(liveState) { liveState.ingest(sample); _latestLocation.value = liveState.latestLocation }
+                        if (location.hasAccuracy()) location.accuracy else null, location.time, received)) return@forEach
+                val fix = TripDetector.RawFix(location.time, received, location.latitude, location.longitude, location.accuracy,
+                    if (location.hasSpeed()) location.speed else null,
+                    if (Build.VERSION.SDK_INT >= 26 && location.hasSpeedAccuracy()) location.speedAccuracyMetersPerSecond else null,
+                    if (location.hasAltitude()) location.altitude else null,
+                    if (Build.VERSION.SDK_INT >= 26 && location.hasVerticalAccuracy()) location.verticalAccuracyMeters.toDouble() else -1.0)
+                graph.io.execute {
+                    val sample = graph.detector.ingest(fix)
+                    synchronized(liveState) { liveState.ingest(sample); _latestLocation.value = liveState.latestLocation }
+                    publishPhase()
+                }
             }
         }
     }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            stopSelf(startId)
-            return START_NOT_STICKY
-        }
+        if (!hasFineLocation(this)) { stopSelf(startId); return START_NOT_STICKY }
         createChannel()
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setContentTitle(getString(R.string.tracking_notification_title))
+            .setContentText(getString(R.string.tracking_notification_body))
+            .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+            .setOngoing(true).build()
         try {
-            startForeground(1, NotificationCompat.Builder(this, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-                .setContentTitle(getString(R.string.tracking_notification_title))
-                .setContentText(getString(R.string.tracking_notification_body))
-                .setOngoing(true).build())
-        } catch (_: SecurityException) {
-            stopSelf(startId)
-            return START_NOT_STICKY
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification,
+                if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0)
+        } catch (e: Exception) {
+            ViimDiagnostics.log("location.foreground.start.failed type=${e.javaClass.simpleName}")
+            stopSelf(startId); return START_NOT_STICKY
         }
-        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 10_000)
-            .setMinUpdateDistanceMeters(10f).build()
+        val graph = viim
+        graph.profiles.profile.value?.let { profile -> graph.io.execute { graph.detector.configure(profile.vehicle); graph.recorder.vehicleType = profile.vehicle } }
+        val economy = graph.profiles.batterySavingMode
+        // Mêmes réglages que iOS : 10 m / précision maximale, ou 25 m en mode économie.
+        val request = LocationRequest.Builder(if (economy) Priority.PRIORITY_BALANCED_POWER_ACCURACY else Priority.PRIORITY_HIGH_ACCURACY, 1_000)
+            .setMinUpdateDistanceMeters(if (economy) 25f else 10f)
+            .setMaxUpdateDelayMillis(0)
+            .setWaitForAccurateLocation(false).build()
         try {
             fused.requestLocationUpdates(request, callback, Looper.getMainLooper())
-                .addOnFailureListener { stopSelf() }
-        } catch (_: SecurityException) { stopSelf(startId) }
-        return START_NOT_STICKY
+                .addOnFailureListener { ViimDiagnostics.log("location.updates.failed"); stopSelf() }
+            ViimDiagnostics.log("location.monitoring.start economy=$economy source=${intent?.getStringExtra(EXTRA_SOURCE) ?: "unknown"}")
+        } catch (_: SecurityException) { stopSelf(startId); return START_NOT_STICKY }
+        handler.removeCallbacks(failsafe)
+        handler.postDelayed(failsafe, FAILSAFE_INTERVAL_MS)
+        _running.value = true
+        // START_STICKY : Android relance le service s'il est tué, comme la reprise GPS iOS.
+        return START_STICKY
     }
+
     override fun onDestroy() {
         fused.removeLocationUpdates(callback)
+        handler.removeCallbacks(failsafe)
+        _running.value = false
         synchronized(liveState) { liveState.clear(); _latestLocation.value = null }
+        ViimDiagnostics.log("location.monitoring.stop")
         super.onDestroy()
     }
+
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun publishPhase() { _phase.value = viim.detector.phase }
+
     private fun createChannel() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL_ID, getString(R.string.tracking_channel), NotificationManager.IMPORTANCE_LOW))
     }
+
     companion object {
         private const val CHANNEL_ID = "viim_location_tracking"
+        private const val NOTIFICATION_ID = 1
+        private const val FAILSAFE_INTERVAL_MS = 60_000L
+        const val EXTRA_SOURCE = "source"
         private val liveState = LiveLocationState()
         private val _latestLocation = MutableStateFlow<LocationSample?>(null)
         val latestLocation: StateFlow<LocationSample?> = _latestLocation
+        private val _phase = MutableStateFlow(TripPhase.IDLE)
+        val phase: StateFlow<TripPhase> = _phase
+        private val _running = MutableStateFlow(false)
+        val running: StateFlow<Boolean> = _running
+
+        fun currentSpeedKmh(nowMs: Long): Double? = synchronized(liveState) { liveState.currentSpeedKmh(nowMs) }
+
+        fun hasFineLocation(context: Context) =
+            ActivityCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+        fun hasBackgroundLocation(context: Context) = Build.VERSION.SDK_INT < 29 ||
+            ActivityCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+        /** Démarre le suivi si la permission le permet. Retourne false sans rien lancer sinon. */
+        fun start(context: Context, source: String): Boolean {
+            if (!hasFineLocation(context)) return false
+            return try {
+                ContextCompat.startForegroundService(context, Intent(context, LocationTrackingService::class.java).putExtra(EXTRA_SOURCE, source))
+                true
+            } catch (e: Exception) {
+                ViimDiagnostics.log("location.service.start.failed source=$source type=${e.javaClass.simpleName}"); false
+            }
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, LocationTrackingService::class.java))
+            val graph = context.viim
+            graph.io.execute { graph.detector.reset() }
+        }
+    }
+}
+
+/** Reprise après redémarrage du téléphone ou mise à jour de l'app, seulement avec « Toujours ». */
+class TrackingRestartReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        if (!context.viim.profiles.isOnboardingComplete || !LocationTrackingService.hasBackgroundLocation(context)) {
+            ViimDiagnostics.log("location.restart.skipped reason=permissionOrOnboarding"); return
+        }
+        LocationTrackingService.start(context, if (intent.action == Intent.ACTION_BOOT_COMPLETED) "boot" else "packageReplaced")
     }
 }

@@ -16,6 +16,8 @@ android {
         versionCode = 2
         versionName = "0.2.0-recovery"
         buildConfigField("String", "BASE_URL", "\"https://api.burktech-ia.com/v1/\"")
+        val gitSha = providers.exec { commandLine("git", "rev-parse", "--short", "HEAD"); isIgnoreExitValue = true }.standardOutput.asText.map { it.trim() }.orElse("unknown")
+        buildConfigField("String", "GIT_SHA", "\"${gitSha.get().ifBlank { "unknown" }}\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
