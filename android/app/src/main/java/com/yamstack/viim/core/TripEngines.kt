@@ -12,18 +12,25 @@ object TripQualityEngine {
     const val maximumReportedSpeedAccuracy = 3f
 
     fun report(samples: List<LocationSample>, durationSeconds: Int, vehicle: VehicleType): TripQualityReport {
-        if (durationSeconds < minimumDurationSeconds) return TripQualityReport(MetricConfidence.UNAVAILABLE, MetricReasonCode.TRIP_TOO_SHORT, false, null)
-        val valid = TripDistanceCalculator.validSamples(samples)
-        if (valid.size < 2) return TripQualityReport(MetricConfidence.UNAVAILABLE, MetricReasonCode.GPS_INSUFFICIENT, false, null)
-        val analysis = TripDistanceCalculator.analyze(valid, vehicle)
-        val distance = analysis.distanceMeters
-        val rejected = analysis.rejectedSegments > 0
-        if (distance < minimumDistanceMeters) {
-            return TripQualityReport(if (rejected) MetricConfidence.NEEDS_REVIEW else MetricConfidence.UNAVAILABLE, if (rejected) MetricReasonCode.IMPOSSIBLE_SPEED else MetricReasonCode.TRIP_TOO_SHORT, false, null)
+        val startedAt = samples.minOfOrNull { it.timestampMs } ?: 0L
+        val quality = TripQualityV4.evaluate(startedAt, startedAt + durationSeconds.toLong() * 1000, samples, vehicle)
+        val confidence = when (quality.confidence) {
+            QualityConfidence.RELIABLE -> MetricConfidence.RELIABLE
+            QualityConfidence.PARTIAL -> MetricConfidence.PARTIAL
+            QualityConfidence.NEEDS_REVIEW -> MetricConfidence.NEEDS_REVIEW
+            QualityConfidence.REJECTED -> MetricConfidence.UNAVAILABLE
         }
-        return TripQualityReport(MetricConfidence.RELIABLE, MetricReasonCode.COMPLETE, true, distance)
+        val reason = when (quality.reasons.first()) {
+            QualityReason.COMPLETE -> MetricReasonCode.COMPLETE
+            QualityReason.TRIP_TOO_SHORT -> MetricReasonCode.TRIP_TOO_SHORT
+            QualityReason.GPS_INSUFFICIENT -> MetricReasonCode.GPS_INSUFFICIENT
+            QualityReason.GPS_ACCURACY_TOO_LOW -> MetricReasonCode.GPS_ACCURACY_TOO_LOW
+            QualityReason.GPS_COVERAGE_INCOMPLETE -> MetricReasonCode.GPS_COVERAGE_INCOMPLETE
+            QualityReason.IMPOSSIBLE_SPEED -> MetricReasonCode.IMPOSSIBLE_SPEED
+            QualityReason.TOO_MANY_REJECTED_SEGMENTS -> MetricReasonCode.TOO_MANY_REJECTED_SEGMENTS
+        }
+        return TripQualityReport(confidence, reason, quality.shouldPersist, if (quality.shouldPersist) quality.distanceMeters else null)
     }
-
 
 }
 
