@@ -13,29 +13,18 @@ object TripQualityEngine {
 
     fun report(samples: List<LocationSample>, durationSeconds: Int, vehicle: VehicleType): TripQualityReport {
         if (durationSeconds < minimumDurationSeconds) return TripQualityReport(MetricConfidence.UNAVAILABLE, MetricReasonCode.TRIP_TOO_SHORT, false, null)
-        val valid = samples.filter { it.horizontalAccuracyMeters in 0f..maximumRouteAccuracyMeters }
+        val valid = TripDistanceCalculator.validSamples(samples)
         if (valid.size < 2) return TripQualityReport(MetricConfidence.UNAVAILABLE, MetricReasonCode.GPS_INSUFFICIENT, false, null)
-        var distance = 0.0
-        var rejected = false
-        valid.zipWithNext().forEach { (previous, current) ->
-            val elapsed = (current.timestampMs - previous.timestampMs) / 1_000.0
-            if (elapsed <= 0) return@forEach
-            val segment = haversineMeters(previous.latitude, previous.longitude, current.latitude, current.longitude)
-            val derivedSpeed = segment / elapsed * 3.6
-            if (derivedSpeed <= vehicle.maximumReasonableSpeedKmh) distance += segment else rejected = true
-        }
+        val analysis = TripDistanceCalculator.analyze(valid, vehicle)
+        val distance = analysis.distanceMeters
+        val rejected = analysis.rejectedSegments > 0
         if (distance < minimumDistanceMeters) {
             return TripQualityReport(if (rejected) MetricConfidence.NEEDS_REVIEW else MetricConfidence.UNAVAILABLE, if (rejected) MetricReasonCode.IMPOSSIBLE_SPEED else MetricReasonCode.TRIP_TOO_SHORT, false, null)
         }
         return TripQualityReport(MetricConfidence.RELIABLE, MetricReasonCode.COMPLETE, true, distance)
     }
 
-    private fun haversineMeters(latA: Double, lonA: Double, latB: Double, lonB: Double): Double {
-        val dLat = Math.toRadians(latB - latA)
-        val dLon = Math.toRadians(lonB - lonA)
-        val a = sin(dLat / 2).pow(2) + cos(Math.toRadians(latA)) * cos(Math.toRadians(latB)) * sin(dLon / 2).pow(2)
-        return 6_371_000.0 * 2.0 * atan2(sqrt(a), sqrt(1.0 - a))
-    }
+
 }
 
 /** Score iOS : couverture temporelle GPS préalable et critères issus de la dynamique. */
