@@ -2,6 +2,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
+    id("org.jetbrains.kotlin.plugin.serialization")
 }
 
 android {
@@ -14,6 +15,7 @@ android {
         targetSdk = 36
         versionCode = 2
         versionName = "0.2.0-recovery"
+        buildConfigField("String", "BASE_URL", "\"https://api.burktech-ia.com/v1/\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -30,6 +32,8 @@ android {
 }
 
 dependencies {
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
     implementation("androidx.room:room-runtime:2.8.4")
     implementation("androidx.datastore:datastore-preferences:1.2.1")
     ksp("androidx.room:room-compiler:2.8.4")
