@@ -61,7 +61,11 @@ fun FuelSettingsSection(profile: UserProfile) {
         )
     }
     var showManualEdit by remember(settings) {
-        mutableStateOf(settings.priceSource == FuelPriceSource.UNVERIFIED_DEFAULT)
+        // Prix absent ou périmé : le formulaire est ouvert d'office pour saisir un prix à jour.
+        mutableStateOf(
+            settings.priceSource == FuelPriceSource.UNVERIFIED_DEFAULT ||
+                !settings.canSnapshotCost(System.currentTimeMillis())
+        )
     }
     var feedback by remember { mutableStateOf<Pair<Int, Boolean>?>(null) }
     var loadingOfficial by remember { mutableStateOf(false) }

@@ -199,7 +199,7 @@ class RoadConditionsEngine(
             }
         }
         val eval = synchronized(lock) {
-            evaluate(latestSnapshot, vehicle, region, nowMs)
+            evaluate(freshSnapshot(sample, nowMs), vehicle, region, nowMs)
         }
         _evaluation.value = eval
         maybeNotifyAndSpeak(eval, sample, nowMs)
@@ -213,10 +213,24 @@ class RoadConditionsEngine(
     ): RoadConditionEvaluation {
         val region = classify24hRegion(sample, nowMs)
         val eval = synchronized(lock) {
-            evaluate(latestSnapshot, vehicle, region, nowMs)
+            evaluate(freshSnapshot(sample, nowMs), vehicle, region, nowMs)
         }
         _evaluation.value = eval
         return eval
+    }
+
+    /** Relevé utilisable seulement s'il a moins de 2 h et vient de moins de 20 km (appelé sous `lock`). */
+    private fun freshSnapshot(sample: LocationSample?, nowMs: Long): WeatherSnapshot? {
+        val snapshot = latestSnapshot ?: return null
+        val successAt = lastSuccessAtMs ?: return null
+        if (nowMs - successAt > STALE_SNAPSHOT_MS) return null
+        if (nowMs - snapshot.observedAtMs > STALE_SNAPSHOT_MS) return null
+        val successSample = lastSuccessSample
+        if (sample != null && successSample != null && RoadCompanionEngine.haversineMeters(
+                successSample.latitude, successSample.longitude, sample.latitude, sample.longitude
+            ) > STALE_DISTANCE_METERS
+        ) return null
+        return snapshot
     }
 
     private fun shouldRefresh(sample: LocationSample, nowMs: Long): Boolean {

@@ -118,7 +118,7 @@ private fun AssistanceHome(snapshot: ProtectionReadinessSnapshot, open: (Assista
         if (single != null) {
             val label = if (single == "911") stringResource(R.string.assistance_emergency_911) else stringResource(R.string.assistance_emergency_112)
             Button(
-                onClick = { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$single"))) },
+                onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$single"))) } },
                 modifier = Modifier.fillMaxWidth().height(64.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = ViimColors.red)
             ) {
@@ -242,7 +242,7 @@ private fun contactStatus(m: ManualAlertProtection) = when (m) {
 private fun EmergencyButton(title: String, number: String?, modifier: Modifier) {
     val context = LocalContext.current
     Button(
-        onClick = { number?.let { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$it"))) } },
+        onClick = { number?.let { runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$it"))) } } },
         enabled = number != null,
         modifier = modifier.height(72.dp),
         colors = ButtonDefaults.buttonColors(containerColor = ViimColors.red)

@@ -285,6 +285,9 @@ private fun CuratedRiskZoneRow(item: NearbyRiskZone, showDivider: Boolean) {
             stringResource(if (z.isOfficialAggregated) R.string.companion_source_official else R.string.companion_source_toVerify),
             fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ViimColors.muted
         )
+        if (z.source.isNotBlank()) {
+            Text(z.source, fontSize = 11.sp, color = ViimColors.muted, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
         if (showDivider) HorizontalDivider(color = ViimColors.cardBorder)
     }
 }
