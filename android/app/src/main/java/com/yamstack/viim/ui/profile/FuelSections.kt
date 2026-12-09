@@ -38,8 +38,11 @@ object FuelPriceEditorPolicy {
 
     /** Un prix officiel inchangé garde sa provenance ; toute autre saisie devient un prix utilisateur daté. */
     fun settingsForSave(current: FuelSettings, type: VehicleFuelType, currency: SupportedCurrency, price: Double, nowMs: Long): FuelSettings {
+        // Un prix officiel inchangé garde sa provenance tant qu'il est valide ; périmé, le confirmer
+        // en fait un prix saisi par l'utilisateur, daté d'aujourd'hui.
         if (current.priceSource == FuelPriceSource.OFFICIAL_PUBLIC_DATA && current.fuelType == type.storage &&
-            current.currency == currency.code && abs(current.pricePerLiter - price) < 0.000_001) return current
+            current.currency == currency.code && abs(current.pricePerLiter - price) < 0.000_001 &&
+            current.canSnapshotCost(nowMs)) return current
         return FuelSettings(currency.code, price, FuelPriceSource.USER_PROVIDED.storage, nowMs, type.storage)
     }
 }

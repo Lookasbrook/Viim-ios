@@ -247,9 +247,10 @@ class RoadConditionsEngine(
         sample: LocationSample?,
         nowMs: Long
     ) {
-        if (eval.isOfflineFallback) return
+        // Sans relevé frais (hors ligne, périmé ou lointain) ou sans danger actuel : l'alerte affichée disparaît.
+        if (eval.isOfflineFallback) { _activeAlert.value = null; return }
         val primary = eval.primary
-        if (!primary.isHighOrCritical) return
+        if (!primary.isHighOrCritical) { _activeAlert.value = null; return }
 
         val lastSent = lastNotifiedAtMsByRule[primary.id]
         if (lastSent != null && nowMs - lastSent < NOTIFICATION_COOLDOWN_MS) return
