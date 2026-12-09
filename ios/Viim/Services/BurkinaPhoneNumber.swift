@@ -23,6 +23,18 @@ enum BurkinaPhoneNumber {
             return "+\(digits.dropFirst(2))"
         }
 
+        // Format local nord-americain (Canada/US sans +) : 10 chiffres NXXNXXXXXX
+        // ou 11 chiffres 1NXXNXXXXXX.
+        if !trimmed.hasPrefix("+") {
+            if isValidNorthAmerican10DigitNumber(digits) {
+                return "+1\(digits)"
+            }
+            if digits.count == 11, digits.hasPrefix("1"),
+               isValidNorthAmerican10DigitNumber(String(digits.dropFirst())) {
+                return "+\(digits)"
+            }
+        }
+
         // Numero international explicite : +<indicatif><numero> ou 00...
         if trimmed.hasPrefix("+"),
            isPlausibleInternationalNumber(digits) {
@@ -46,6 +58,16 @@ enum BurkinaPhoneNumber {
         // 8 chiffres locaux exacts : cela intercepte les fautes de frappe.
         if digits.hasPrefix("226") {
             return digits.count == 11
+        }
+        return true
+    }
+
+    private static func isValidNorthAmerican10DigitNumber(_ digits: String) -> Bool {
+        guard digits.count == 10 else { return false }
+        let chars = Array(digits)
+        guard let npaFirst = chars[0].wholeNumberValue, npaFirst >= 2,
+              let nxxFirst = chars[3].wholeNumberValue, nxxFirst >= 2 else {
+            return false
         }
         return true
     }

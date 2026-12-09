@@ -102,9 +102,9 @@ test("Ontario official provider maps diesel hybrid to diesel", async () => {
 test("provider refuses unsupported countries and stale public data", async () => {
   await assert.rejects(
     getPublicFuelPrice({
-      countryCode: "BF",
-      regionCode: "KADIOGO",
-      locality: "Ouagadougou",
+      countryCode: "FR",
+      regionCode: "IDF",
+      locality: "Paris",
       fuelType: "gasoline"
     }),
     (error) => error instanceof FuelPriceProviderError && error.code === "fuel_price_unavailable"
@@ -356,6 +356,122 @@ test("GET current preserves provider errors and hides unexpected failures", asyn
     );
     assert.equal(unexpected.status, 502);
     assert.deepEqual(await unexpected.json(), { error: "fuel_price_provider_unavailable" });
+  } finally {
+    server.close();
+  }
+});
+
+
+test("Burkina Faso SONABHY provider differentiates Ouagadougou (850/750) vs Bobo-Dioulasso (845/745) and reference fallback", async () => {
+  for (const fuelType of ["gasoline", "gasolineHybrid"]) {
+    const ouaga = await getPublicFuelPrice({
+      countryCode: "BF",
+      regionCode: "KADIOGO",
+      locality: "Ouagadougou",
+      fuelType,
+      now: new Date("2026-12-09T12:00:00Z")
+    });
+    assert.equal(ouaga.pricePerLiter, 850);
+    assert.equal(ouaga.currency, "XOF");
+    assert.equal(ouaga.observedAt, "2026-08-10T00:00:00.000Z");
+    assert.equal(ouaga.locality, "Ouagadougou");
+    assert.equal(ouaga.regionCode, "KADIOGO");
+    assert.equal(ouaga.countryCode, "BF");
+    assert.equal(ouaga.source, "sonabhy_burkina_regulated_tariff");
+    assert.equal(ouaga.sourceUrl, "https://www.sonabhy.bf");
+    assert.equal(ouaga.scope, "regional_regulated");
+
+    const bobo = await getPublicFuelPrice({
+      countryCode: "BF",
+      regionCode: "HAUTS-BASSINS",
+      locality: "bobo",
+      fuelType,
+      now: new Date("2026-12-09T12:00:00Z")
+    });
+    assert.equal(bobo.pricePerLiter, 845);
+    assert.equal(bobo.currency, "XOF");
+    assert.equal(bobo.locality, "Bobo-Dioulasso");
+    assert.equal(bobo.scope, "regional_regulated");
+  }
+
+  for (const fuelType of ["diesel", "dieselHybrid"]) {
+    const ouagaDiesel = await getPublicFuelPrice({
+      countryCode: "BF",
+      regionCode: "KADIOGO",
+      locality: "Ouagadougou",
+      fuelType,
+      now: new Date("2026-12-09T12:00:00Z")
+    });
+    assert.equal(ouagaDiesel.pricePerLiter, 750);
+    assert.equal(ouagaDiesel.scope, "regional_regulated");
+
+    const boboDiesel = await getPublicFuelPrice({
+      countryCode: "BF",
+      regionCode: "HAUTS-BASSINS",
+      locality: "Bobo-Dioulasso",
+      fuelType,
+      now: new Date("2026-12-09T12:00:00Z")
+    });
+    assert.equal(boboDiesel.pricePerLiter, 745);
+    assert.equal(boboDiesel.currency, "XOF");
+    assert.equal(boboDiesel.locality, "Bobo-Dioulasso");
+    assert.equal(boboDiesel.regionCode, "HAUTS-BASSINS");
+    assert.equal(boboDiesel.source, "sonabhy_burkina_regulated_tariff");
+    assert.equal(boboDiesel.scope, "regional_regulated");
+  }
+
+  const otherLocality = await getPublicFuelPrice({
+    countryCode: "BF",
+    regionCode: "CENTRE-OUEST",
+    locality: "Koudougou",
+    fuelType: "gasoline",
+    now: new Date("2026-12-09T12:00:00Z")
+  });
+  assert.equal(otherLocality.pricePerLiter, 850);
+  assert.equal(otherLocality.locality, "Koudougou");
+  assert.equal(otherLocality.scope, "reference_regulated");
+
+  await assert.rejects(
+    getPublicFuelPrice({
+      countryCode: "BF",
+      regionCode: "BF",
+      locality: "Ouagadougou",
+      fuelType: "electric"
+    }),
+    (error) => error instanceof FuelPriceProviderError &&
+      error.code === "fuel_price_unavailable" &&
+      error.statusCode === 404
+  );
+});
+
+test("GET current supports Burkina Faso regions with hyphens/spaces and optional fallback", async () => {
+  const app = express();
+  app.use("/v1/fuel-prices", createFuelPricesRouter());
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address();
+
+  try {
+    const boboResponse = await fetch(
+      `http://127.0.0.1:${port}/v1/fuel-prices/current?country=BF&region=HAUTS-BASSINS&locality=Bobo-Dioulasso&fuelType=diesel`
+    );
+    assert.equal(boboResponse.status, 200);
+    const boboBody = await boboResponse.json();
+    assert.equal(boboBody.pricePerLiter, 745);
+    assert.equal(boboBody.currency, "XOF");
+    assert.equal(boboBody.regionCode, "HAUTS-BASSINS");
+    assert.equal(boboBody.locality, "Bobo-Dioulasso");
+    assert.equal(boboBody.scope, "regional_regulated");
+
+    const fallbackRegion = await fetch(
+      `http://127.0.0.1:${port}/v1/fuel-prices/current?country=BF&fuelType=gasoline`
+    );
+    assert.equal(fallbackRegion.status, 200);
+    const fallbackBody = await fallbackRegion.json();
+    assert.equal(fallbackBody.pricePerLiter, 850);
+    assert.equal(fallbackBody.regionCode, "BF");
+    assert.equal(fallbackBody.locality, "Ouagadougou (réf. SONABHY)");
+    assert.equal(fallbackBody.scope, "reference_regulated");
   } finally {
     server.close();
   }

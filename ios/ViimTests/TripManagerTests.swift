@@ -98,6 +98,162 @@ final class TripManagerTests: XCTestCase {
         XCTAssertTrue(TripPersistenceOutcome.persisted.shouldDeleteJournal)
     }
 
+    func testPassengerRoleExcludesTripFromScoreAndFuelWhileKeepingDistance() throws {
+        let persistenceController = PersistenceController(inMemory: true)
+        let store = TripStore(context: persistenceController.container.viewContext)
+        let manager = TripManager(store: store)
+        let start = Date().addingTimeInterval(-600)
+        let trip = CompletedDetectedTrip(
+            id: UUID(),
+            startedAt: start,
+            endedAt: Date(),
+            distanceMeters: 2_000,
+            sampleCount: 61
+        )
+        let fuelProfile = VehicleFuelCatalog.profile(vehicleType: .moto, brand: "Yamaha", model: "Crypton")
+        let fuelSettings = FuelSettings(
+            currency: .xof,
+            pricePerLiter: 850,
+            source: .userProvided,
+            capturedAt: Date(),
+            fuelType: .gasoline,
+            sourceIdentifier: nil,
+            sourceURL: nil,
+            locality: "Ouagadougou",
+            locationEvidence: nil
+        )
+
+        let outcome = manager.persistCompletedTrip(
+            trip,
+            samples: (0...60).map { index in
+                sample(
+                    latitude: 12.3714 + Double(index) * 0.012 / 60,
+                    longitude: -1.5197 + Double(index) * 0.012 / 60,
+                    speed: 6,
+                    timestamp: start.addingTimeInterval(Double(index) * 10)
+                )
+            },
+            vehicleType: .moto,
+            fuelProfile: fuelProfile,
+            fuelSettings: fuelSettings
+        )
+        XCTAssertEqual(outcome, .persisted)
+        XCTAssertNotNil(manager.last30DaysSummary.avgScore)
+        XCTAssertNotNil(manager.last30DaysSummary.fuelLiters)
+
+        XCTAssertTrue(manager.updateTripRole(.passagerTransport, for: trip.id))
+        XCTAssertEqual(manager.last30DaysSummary.tripsCount, 1)
+        XCTAssertGreaterThan(manager.last30DaysSummary.totalKm, 0)
+        XCTAssertNil(manager.last30DaysSummary.avgScore)
+        XCTAssertNil(manager.last30DaysSummary.fuelLiters)
+        XCTAssertNil(manager.last30DaysSummary.fuelCostMinorUnits)
+        XCTAssertEqual(manager.last30DaysSummary.fuelEligibleKm, 0)
+    }
+
+    func testDrivingInsightsComputesLitersPer100CostNightShareAndDynamicAdvice() {
+        var summary = DrivingSummary.empty
+        summary.tripsCount = 4
+        summary.includedTripCount = 4
+        summary.totalKm = 100
+        summary.totalDurationSec = 7_200
+        summary.nightDurationSec = 3_600
+        summary.nightTripCount = 2
+        summary.avgScore = 76
+        summary.avgScoreVitesse = 84
+        summary.avgScoreFluidite = 62
+        summary.avgScoreEco = 81
+        summary.fuelLiters = 3.2
+        summary.fuelEligibleKm = 80
+        summary.fuelEligibleTripCount = 3
+        summary.fuelCostMinorUnits = 2_720
+        summary.fuelCostEligibleKm = 80
+        summary.fuelCostEligibleTripCount = 3
+        summary.fuelCurrency = .xof
+
+        XCTAssertEqual(DrivingInsights.litersPer100Km(summary: summary) ?? -1, 4.0, accuracy: 0.001)
+        XCTAssertEqual(DrivingInsights.averageCostPerTripMinorUnits(summary: summary), 907)
+        XCTAssertEqual(DrivingInsights.averageCostPer100KmMinorUnits(summary: summary), 3_400)
+        XCTAssertEqual(DrivingInsights.averageSpeedKmh(summary: summary) ?? -1, 50.0, accuracy: 0.001)
+        XCTAssertEqual(DrivingInsights.averageDistanceKm(summary: summary) ?? -1, 25.0, accuracy: 0.001)
+        XCTAssertEqual(DrivingInsights.nightSharePercent(summary: summary), 50)
+
+        let advice = DrivingInsights.dynamicAdvice(summary: summary, speedScore: 84, vehicleType: .moto)
+        XCTAssertEqual(advice.highlightedCriterion, .smoothness)
+        XCTAssertTrue(advice.message.contains("frein"))
+    }
+
+    func testWeeklyComparisonRequiresAtLeastThreeTripsPerWeek() {
+        var current = DrivingSummary.empty
+        current.tripsCount = 3
+        current.totalKm = 45
+        current.avgScore = 82
+        current.fuelCostMinorUnits = 2_500
+        current.fuelCurrency = .xof
+
+        var previous = DrivingSummary.empty
+        previous.tripsCount = 2
+        previous.totalKm = 30
+        previous.avgScore = 78
+
+        XCTAssertNil(DrivingInsights.weeklyComparison(current7Days: current, previous7Days: previous))
+
+        previous.tripsCount = 3
+        previous.fuelCostMinorUnits = 3_000
+        previous.fuelCurrency = .xof
+        let comparison = DrivingInsights.weeklyComparison(current7Days: current, previous7Days: previous)
+        XCTAssertEqual(comparison?.tripsDelta, 0)
+        XCTAssertEqual(comparison?.kmDelta, 15)
+        XCTAssertEqual(comparison?.scoreDelta, 4)
+        XCTAssertEqual(comparison?.costDeltaMinorUnits, -500)
+    }
+
+    func testSponsoredContentServiceRespectsRemoteKillSwitchAnd30DayHide() {
+        let suite = "SponsoredTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let service = SponsoredContentService(userDefaults: defaults)
+        let now = Date(timeIntervalSince1970: 1_785_000_000)
+
+        // Repli local actif par defaut
+        let defaultOffer = service.offer(for: "prevention", region: .burkina, now: now)
+        XCTAssertNotNil(defaultOffer)
+
+        // Masquage 30 jours
+        if let id = defaultOffer?.id {
+            service.hideOfferFor30Days(id: id, now: now)
+            XCTAssertNil(service.offer(for: "prevention", region: .burkina, now: now))
+        }
+
+        // Opt-out utilisateur
+        service.isUserEnabled = false
+        XCTAssertNil(service.offer(for: "conduite", region: .burkina, now: now))
+        service.isUserEnabled = true
+
+        // Kill-switch serveur
+        let killPayload = AppConfigPayload(
+            sponsored: .init(
+                enabled: false,
+                placements: ["prevention", "conduite"],
+                items: [
+                    SponsoredOffer(
+                        id: "remote-1",
+                        region: "BF",
+                        placement: "prevention",
+                        title: "Offre",
+                        body: "Detail",
+                        partner: "Partenaire",
+                        ctaLabel: nil,
+                        ctaUrl: nil,
+                        validUntil: nil
+                    )
+                ]
+            )
+        )
+        service.applyConfigForTesting(killPayload)
+        XCTAssertNil(service.offer(for: "prevention", region: .burkina, now: now))
+    }
+
     private func samples(start: Date) -> [LocationSample] {
         [
             sample(latitude: 12.3714, longitude: -1.5197, speed: 0, timestamp: start),

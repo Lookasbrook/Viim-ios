@@ -69,6 +69,17 @@
 		9D0000000000000000000002 /* CollisionEventIntakeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D0000000000000000000102 /* CollisionEventIntakeTests.swift */; };
 		9E0000000000000000000001 /* FuelPriceGeography.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E0000000000000000000101 /* FuelPriceGeography.swift */; };
 		9E0000000000000000000002 /* FuelPriceGeographyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E0000000000000000000102 /* FuelPriceGeographyTests.swift */; };
+		9F0000000000000000000001 /* ViimVNextEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F0000000000000000000101 /* ViimVNextEngine.swift */; };
+		9F0000000000000000000002 /* ViimVNextEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F0000000000000000000102 /* ViimVNextEngineTests.swift */; };
+		9F0000000000000000000003 /* viim-vnext-models-v1.json in Resources */ = {isa = PBXBuildFile; fileRef = 9F0000000000000000000103 /* viim-vnext-models-v1.json */; };
+		9G0000000000000000000001 /* RoadCompanionEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9G0000000000000000000101 /* RoadCompanionEngine.swift */; };
+		9G0000000000000000000002 /* RoadCompanionEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9G0000000000000000000102 /* RoadCompanionEngineTests.swift */; };
+		9G0000000000000000000003 /* viim-prevention-pack-v1.json in Resources */ = {isa = PBXBuildFile; fileRef = 9G0000000000000000000103 /* viim-prevention-pack-v1.json */; };
+		9H0000000000000000000001 /* WeatherClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9H0000000000000000000101 /* WeatherClient.swift */; };
+		9H0000000000000000000002 /* RoadConditionsEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9H0000000000000000000102 /* RoadConditionsEngine.swift */; };
+		9H0000000000000000000003 /* AutoFuelPriceService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9H0000000000000000000103 /* AutoFuelPriceService.swift */; };
+		9H0000000000000000000004 /* RoadConditionsEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9H0000000000000000000104 /* RoadConditionsEngineTests.swift */; };
+		9H0000000000000000000005 /* viim-road-conditions-v1.json in Resources */ = {isa = PBXBuildFile; fileRef = 9H0000000000000000000105 /* viim-road-conditions-v1.json */; };
 		10000000000000000000000E /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 10000000000000000000010E /* Localizable.strings */; };
 		10000000000000000000000F /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 10000000000000000000010F /* InfoPlist.strings */; };
 		100000000000000000000010 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000110 /* Assets.xcassets */; };
@@ -159,6 +170,17 @@
 		9E0000000000000000000102 /* FuelPriceGeographyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FuelPriceGeographyTests.swift; sourceTree = "<group>"; };
 		9B0000000000000000000104 /* ViimBuild49.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = ViimBuild49.xcdatamodel; sourceTree = "<group>"; };
 		9B0000000000000000000105 /* ViimBuild51.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = ViimBuild51.xcdatamodel; sourceTree = "<group>"; };
+		9F0000000000000000000101 /* ViimVNextEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/ViimVNextEngine.swift; sourceTree = "<group>"; };
+		9F0000000000000000000102 /* ViimVNextEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViimVNextEngineTests.swift; sourceTree = "<group>"; };
+		9F0000000000000000000103 /* viim-vnext-models-v1.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "viim-vnext-models-v1.json"; sourceTree = "<group>"; };
+		9G0000000000000000000101 /* RoadCompanionEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/RoadCompanionEngine.swift; sourceTree = "<group>"; };
+		9G0000000000000000000102 /* RoadCompanionEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoadCompanionEngineTests.swift; sourceTree = "<group>"; };
+		9G0000000000000000000103 /* viim-prevention-pack-v1.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "viim-prevention-pack-v1.json"; sourceTree = "<group>"; };
+		9H0000000000000000000101 /* WeatherClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/WeatherClient.swift; sourceTree = "<group>"; };
+		9H0000000000000000000102 /* RoadConditionsEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/RoadConditionsEngine.swift; sourceTree = "<group>"; };
+		9H0000000000000000000103 /* AutoFuelPriceService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/AutoFuelPriceService.swift; sourceTree = "<group>"; };
+		9H0000000000000000000104 /* RoadConditionsEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoadConditionsEngineTests.swift; sourceTree = "<group>"; };
+		9H0000000000000000000105 /* viim-road-conditions-v1.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "viim-road-conditions-v1.json"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -213,6 +235,11 @@
 				9A0000000000000000000101 /* CollectionHealth.swift */,
 				9D0000000000000000000101 /* CollisionEventIntake.swift */,
 				9E0000000000000000000101 /* FuelPriceGeography.swift */,
+				9F0000000000000000000101 /* ViimVNextEngine.swift */,
+				9G0000000000000000000101 /* RoadCompanionEngine.swift */,
+				9H0000000000000000000101 /* WeatherClient.swift */,
+				9H0000000000000000000102 /* RoadConditionsEngine.swift */,
+				9H0000000000000000000103 /* AutoFuelPriceService.swift */,
 				910000000000000000000102 /* TripRecorder.swift */,
 				10000000000000000000010B /* SensorFiltering.swift */,
 				10000000000000000000010C /* LocationService.swift */,
@@ -242,6 +269,9 @@
 				10000000000000000000010E /* Localizable.strings */,
 				10000000000000000000010F /* InfoPlist.strings */,
 				100000000000000000000110 /* Assets.xcassets */,
+				9F0000000000000000000103 /* viim-vnext-models-v1.json */,
+				9G0000000000000000000103 /* viim-prevention-pack-v1.json */,
+				9H0000000000000000000105 /* viim-road-conditions-v1.json */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -279,6 +309,9 @@
 				9A0000000000000000000102 /* CollectionHealthTests.swift */,
 				9D0000000000000000000102 /* CollisionEventIntakeTests.swift */,
 				9E0000000000000000000102 /* FuelPriceGeographyTests.swift */,
+				9F0000000000000000000102 /* ViimVNextEngineTests.swift */,
+				9G0000000000000000000102 /* RoadCompanionEngineTests.swift */,
+				9H0000000000000000000104 /* RoadConditionsEngineTests.swift */,
 			);
 			path = ViimTests;
 			sourceTree = "<group>";
@@ -375,6 +408,9 @@
 				10000000000000000000000F /* InfoPlist.strings in Resources */,
 				100000000000000000000010 /* Assets.xcassets in Resources */,
 				100000000000000000000013 /* LaunchScreen.storyboard in Resources */,
+				9F0000000000000000000003 /* viim-vnext-models-v1.json in Resources */,
+				9G0000000000000000000003 /* viim-prevention-pack-v1.json in Resources */,
+				9H0000000000000000000005 /* viim-road-conditions-v1.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -432,6 +468,11 @@
 				9E0000000000000000000001 /* FuelPriceGeography.swift in Sources */,
 				910000000000000000000001 /* ActiveTripJournal.swift in Sources */,
 				910000000000000000000002 /* TripRecorder.swift in Sources */,
+				9F0000000000000000000001 /* ViimVNextEngine.swift in Sources */,
+				9G0000000000000000000001 /* RoadCompanionEngine.swift in Sources */,
+				9H0000000000000000000001 /* WeatherClient.swift in Sources */,
+				9H0000000000000000000002 /* RoadConditionsEngine.swift in Sources */,
+				9H0000000000000000000003 /* AutoFuelPriceService.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -460,6 +501,9 @@
 				9A0000000000000000000002 /* CollectionHealthTests.swift in Sources */,
 				9D0000000000000000000002 /* CollisionEventIntakeTests.swift in Sources */,
 				9E0000000000000000000002 /* FuelPriceGeographyTests.swift in Sources */,
+				9F0000000000000000000002 /* ViimVNextEngineTests.swift in Sources */,
+				9G0000000000000000000002 /* RoadCompanionEngineTests.swift in Sources */,
+				9H0000000000000000000004 /* RoadConditionsEngineTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

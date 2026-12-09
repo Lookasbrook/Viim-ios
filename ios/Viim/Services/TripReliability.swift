@@ -439,6 +439,36 @@ enum TripMetricsCalculator {
     }
 
     static func maxSpeedMetric(samples: [LocationSample], vehicleType: VehicleType) -> ReliableMetric<Double> {
+        if samples.count >= KalmanTripFilter.minimumSamplesForKalman {
+            let accurateSamples = samples.filter {
+                TripReliabilityRules.isValidSpeedAccuracy($0.horizontalAccuracy) &&
+                    TripReliabilityRules.isValidReportedSpeedAccuracy($0.speedAccuracy)
+            }
+            if accurateSamples.isEmpty {
+                return .missing(
+                    confidence: .unavailable,
+                    reasonCode: .gpsAccuracyTooLow,
+                    source: "LocationService.samples",
+                    formulaVersion: formulaVersion
+                )
+            }
+            let kalmanResult = KalmanTripFilter.filter(samples: samples, vehicleType: vehicleType)
+            if let maxSpeed = kalmanResult.maxSpeedKmh {
+                return .reliable(
+                    maxSpeed,
+                    source: "LocationService.samples.kalman",
+                    formulaVersion: "trip-metrics-v3-kalman-rts",
+                    evidence: MetricEvidence(
+                        nature: .sensorDerived,
+                        validationStatus: .algorithmValidated,
+                        sampleCount: kalmanResult.filteredSpeeds.count,
+                        coverageRatio: Double(kalmanResult.filteredSpeeds.count) / Double(max(1, samples.count)),
+                        coverageBasis: .samples,
+                        uncertaintyRatio: nil
+                    )
+                )
+            }
+        }
         return maxSpeedMetric(
             speeds: samples.map { ($0.speedKmh, $0.horizontalAccuracy, $0.speedAccuracy) },
             vehicleType: vehicleType,
@@ -454,6 +484,45 @@ enum TripMetricsCalculator {
                 source: "TripStore.quality",
                 formulaVersion: trip.qualityFormulaVersion
             )
+        }
+        if trip.routePoints.count >= KalmanTripFilter.minimumSamplesForKalman {
+            let routeSamples = trip.routePoints.map {
+                LocationSample(
+                    timestamp: $0.timestamp,
+                    latitude: $0.latitude,
+                    longitude: $0.longitude,
+                    speedKmh: $0.speedKmh,
+                    horizontalAccuracy: $0.horizontalAccuracy,
+                    speedAccuracy: $0.speedAccuracy,
+                    altitudeMeters: $0.altitudeMeters,
+                    verticalAccuracy: $0.verticalAccuracy,
+                    receivedAt: $0.receivedAt
+                )
+            }
+            let kalmanResult = KalmanTripFilter.filter(
+                samples: routeSamples,
+                vehicleType: trip.vehicleType,
+                allowUnknownSpeedAccuracyForDynamics: true
+            )
+            let hasReportedAccuracy = trip.routePoints.contains {
+                TripReliabilityRules.isValidSpeedAccuracy($0.horizontalAccuracy) &&
+                    TripReliabilityRules.isValidReportedSpeedAccuracy($0.speedAccuracy)
+            }
+            if hasReportedAccuracy, let maxSpeed = kalmanResult.maxSpeedKmh {
+                return .reliable(
+                    maxSpeed,
+                    source: "TripStore.polyline.kalman",
+                    formulaVersion: "trip-metrics-v3-kalman-rts",
+                    evidence: MetricEvidence(
+                        nature: .sensorDerived,
+                        validationStatus: .algorithmValidated,
+                        sampleCount: kalmanResult.filteredSpeeds.count,
+                        coverageRatio: Double(kalmanResult.filteredSpeeds.count) / Double(max(1, trip.routePoints.count)),
+                        coverageBasis: .samples,
+                        uncertaintyRatio: nil
+                    )
+                )
+            }
         }
         return maxSpeedMetric(
             speeds: trip.routePoints.map { ($0.speedKmh, $0.horizontalAccuracy, $0.speedAccuracy) },
@@ -725,6 +794,16 @@ enum TripMetricsCalculator {
         rejectedSegmentCount: Int,
         totalSegmentCount: Int
     ) {
+        if validSamples.count >= KalmanTripFilter.minimumSamplesForKalman {
+            let kalmanResult = KalmanTripFilter.filter(samples: validSamples, vehicleType: vehicleType)
+            return (
+                distanceMeters: kalmanResult.distanceMeters,
+                validSegmentCount: kalmanResult.validSegmentCount,
+                rejectedSegmentCount: kalmanResult.rejectedSegmentCount,
+                totalSegmentCount: kalmanResult.validSegmentCount + kalmanResult.rejectedSegmentCount
+            )
+        }
+
         var totalDistance: CLLocationDistance = 0
         var validSegmentCount = 0
         var rejectedSegmentCount = 0

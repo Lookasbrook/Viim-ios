@@ -6,6 +6,7 @@ struct ProfilView: View {
     @EnvironmentObject private var onboardingStore: OnboardingStore
     @EnvironmentObject private var tripManager: TripManager
     @EnvironmentObject private var locationService: LocationService
+    @ObservedObject private var sponsoredService = SponsoredContentService.shared
     @State private var selectedCurrency: SupportedCurrency = .xof
     @State private var fuelPriceText = ""
     @State private var selectedFuelType: VehicleFuelType?
@@ -95,7 +96,7 @@ struct ProfilView: View {
                     HStack {
                         TextField("profile.fuelPrice.placeholder", text: $fuelPriceText)
                             .keyboardType(.decimalPad)
-                        Text(selectedCurrency.rawValue)
+                        Text(selectedCurrency.shortUnitSymbol)
                             .foregroundStyle(ViimColors.muted)
                     }
 
@@ -149,6 +150,10 @@ struct ProfilView: View {
             if onboardingStore.profile?.fuelType?.supportsLiquidFuelEstimate == true {
                 fuelCalibrationSection
             }
+
+            trackingModeSection
+
+            sponsoredPreferencesSection
         }
         .viimKeyboardDismissal()
         .navigationTitle("profile.title")
@@ -244,6 +249,79 @@ struct ProfilView: View {
             }
         } message: {
             Text("profile.fuelCalibration.deleteMessage")
+        }
+    }
+
+    private var trackingModeSection: some View {
+        let modeBinding = Binding<LocationTrackingMode>(
+            get: { locationService.trackingMode },
+            set: { newMode in
+                locationService.setTrackingMode(newMode)
+                if newMode == .automaticBackground,
+                   locationService.authorizationState == .authorizedWhenInUse ||
+                   locationService.authorizationState == .notDetermined {
+                    locationService.requestBackgroundAuthorization()
+                }
+            }
+        )
+
+        return Section {
+            Picker("Suivi des trajets", selection: modeBinding) {
+                Text("Automatique et discret")
+                    .tag(LocationTrackingMode.automaticBackground)
+                Text("Uniquement app ouverte")
+                    .tag(LocationTrackingMode.foregroundOnly)
+            }
+
+            LabeledContent("Autorisation iOS") {
+                Text(authorizationLabel)
+                    .foregroundStyle(locationService.canTrackInBackground ? ViimColors.vertNere : ViimColors.warningText)
+            }
+
+            if locationService.trackingMode == .automaticBackground &&
+                locationService.authorizationState != .authorizedAlways {
+                if locationService.authorizationState == .authorizedWhenInUse ||
+                    locationService.authorizationState == .notDetermined {
+                    Button("Activer « Toujours » (sans pastille bleue)") {
+                        locationService.requestBackgroundAuthorization()
+                    }
+                    .frame(maxWidth: .infinity, alignment: .center)
+                } else {
+                    Button("Ouvrir les Réglages iPhone") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            UIApplication.shared.open(url)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .center)
+                }
+            }
+        } header: {
+            Text("Suivi des trajets")
+        } footer: {
+            Text(
+                locationService.trackingMode == .automaticBackground
+                    ? "En mode automatique avec « Toujours », Viim détecte vos trajets en arrière-plan sans afficher de bandeau bleu en haut de l'écran."
+                    : "En mode app ouverte uniquement, Viim ne suit jamais votre position en arrière-plan."
+            )
+        }
+    }
+
+    private var sponsoredPreferencesSection: some View {
+        Section {
+            Toggle("Bons plans partenaires", isOn: $sponsoredService.isUserEnabled)
+        } header: {
+            Text("Bons plans")
+        } footer: {
+            Text("Affiche au maximum une offre locale discrète dans Prévention ou Conduite, sans pistage ni publicité sur l'Accueil ou l'Urgence.")
+        }
+    }
+
+    private var authorizationLabel: String {
+        switch locationService.authorizationState {
+        case .authorizedAlways: return "Toujours (discret)"
+        case .authorizedWhenInUse: return "App ouverte uniquement"
+        case .notDetermined: return "Non demandée"
+        case .denied, .restricted: return "Désactivée"
         }
     }
 
@@ -661,13 +739,30 @@ struct ProfilView: View {
                 preferredLocale: Locale(identifier: "fr_CA")
             )
             guard let placemark = placemarks.first,
-                  let countryCode = placemark.isoCountryCode,
-                  let regionCode = placemark.administrativeArea,
-                  let locality = FuelPriceLookupRequest.coarseLocality(
+                  let isoCountry = placemark.isoCountryCode?.uppercased() else {
+                throw BackendAPIError.invalidResponse
+            }
+            let countryCode = isoCountry
+            let regionCode: String
+            let locality: String
+            if countryCode == "BF" {
+                regionCode = placemark.administrativeArea?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                    ? placemark.administrativeArea!
+                    : "BF"
+                locality = FuelPriceLookupRequest.coarseLocality(
                     locality: placemark.locality,
                     regionCode: regionCode
-                  ) else {
-                throw BackendAPIError.invalidResponse
+                ) ?? "Burkina Faso"
+            } else {
+                guard let adminArea = placemark.administrativeArea,
+                      let resolved = FuelPriceLookupRequest.coarseLocality(
+                        locality: placemark.locality,
+                        regionCode: adminArea
+                      ) else {
+                    throw BackendAPIError.invalidResponse
+                }
+                regionCode = adminArea
+                locality = resolved
             }
             resolvedCountryCode = countryCode
             resolvedRegionCode = regionCode
@@ -890,6 +985,8 @@ struct FuelPriceLookupRequest: Equatable {
         let region = Self.normalize(regionCode)
         let normalizedCachedLocality = Self.normalize(cachedLocality)
         switch settings.sourceIdentifier {
+        case OfficialFuelPriceEvidenceContract.burkinaIdentifier:
+            return country == "BF"
         case OfficialFuelPriceEvidenceContract.ontarioIdentifier:
             let expected = OntarioPublicFuelPriceClient.evidenceLocality(locality: locality)
             return country == "CA" &&

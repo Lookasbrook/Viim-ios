@@ -4,6 +4,9 @@ import Foundation
 
 @MainActor
 final class TripRecorder: ObservableObject {
+    /// Sert uniquement a signaler une collecte interrompue dans l'interface.
+    /// Un brouillon ancien reste recuperable tant que ses mesures satisfont
+    /// les controles de fiabilite de `TripManager`.
     static let maximumRecoverableActiveDraftAge: TimeInterval = 12 * 60 * 60
     private let journal: any ActiveTripJournaling
     private let tripManager: TripManager
@@ -122,17 +125,8 @@ final class TripRecorder: ObservableObject {
         if draft.phase == .active,
            Self.isActiveDraftStale(lastUpdatedAt: draft.lastUpdatedAt, now: now) {
             ViimDiagnostics.log(
-                "trip.capture.outcome id=\(draft.id.uuidString) status=rejected reason=staleActiveTrip source=recovery"
+                "trip.recorder.recover.stale id=\(draft.id.uuidString) policy=qualityGated"
             )
-            finalizeJournalTrip(
-                id: draft.id,
-                status: "rejected",
-                reason: "staleActiveTrip",
-                source: "recovery",
-                sampleCount: samples.count
-            )
-            recordCollectionHealthOutcome(.rejected, at: draft.lastUpdatedAt)
-            return
         }
         if draft.phase == .candidate,
            !LocationService.shouldBeginTripFromCandidateSamples(samples, vehicleType: draft.vehicleType) {

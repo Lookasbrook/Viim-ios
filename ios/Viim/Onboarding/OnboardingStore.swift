@@ -104,8 +104,20 @@ enum SupportedCurrency: String, CaseIterable, Codable, Hashable, Identifiable {
     }
 
     var displayName: String {
+        if self == .xof {
+            return "Franc CFA (FCFA)"
+        }
         let localizedName = Locale.current.localizedString(forCurrencyCode: rawValue) ?? rawValue
         return "\(localizedName) (\(rawValue))"
+    }
+
+    var shortUnitSymbol: String {
+        switch self {
+        case .xof: "FCFA"
+        case .cad: "$ CAD"
+        case .usd: "$ USD"
+        case .eur: "€"
+        }
     }
 
     static func preferred(for locale: Locale) -> SupportedCurrency {
@@ -129,6 +141,10 @@ enum OfficialFuelPriceEvidenceContract {
     static let statisticsCanadaURL = URL(
         string: "https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1810000101"
     )!
+    static let burkinaIdentifier = "sonabhy_burkina_regulated_tariff"
+    static let burkinaURL = URL(
+        string: "https://www.sonabhy.bf"
+    )!
     static let ontarioMaximumAge: TimeInterval = 14 * 24 * 60 * 60
     // La table StatCan est mensuelle et parait apres la fin du mois observe.
     // Une fenetre distincte evite de presenter une source mensuelle comme
@@ -137,6 +153,9 @@ enum OfficialFuelPriceEvidenceContract {
     // cette periode, pas la date de publication. Soixante jours couvrent le
     // calendrier mensuel sans prolonger indefiniment une valeur obsolete.
     static let statisticsCanadaMaximumAge: TimeInterval = 60 * 24 * 60 * 60
+    // Au Burkina Faso, le tarif SONABHY est fixe par arrete national sans variation
+    // hebdomadaire ; une fenetre annuelle couvre les periodes entre revisions officielles.
+    static let burkinaMaximumAge: TimeInterval = 365 * 24 * 60 * 60
 
     static func maximumAge(for identifier: String?) -> TimeInterval? {
         switch identifier {
@@ -144,6 +163,8 @@ enum OfficialFuelPriceEvidenceContract {
             ontarioMaximumAge
         case statisticsCanadaIdentifier:
             statisticsCanadaMaximumAge
+        case burkinaIdentifier:
+            burkinaMaximumAge
         default:
             nil
         }
@@ -156,6 +177,8 @@ enum OfficialFuelPriceEvidenceContract {
             return url == ontarioURL
         case statisticsCanadaIdentifier:
             return url == statisticsCanadaURL
+        case burkinaIdentifier:
+            return url == burkinaURL
         default:
             return false
         }
@@ -166,6 +189,9 @@ enum OfficialFuelPriceEvidenceContract {
         fuelType: VehicleFuelType,
         locality: String
     ) -> Bool {
+        if identifier == burkinaIdentifier {
+            return fuelType.supportsLiquidFuelEstimate
+        }
         guard identifier == statisticsCanadaIdentifier else { return true }
         let normalizedLocality = locality
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -296,16 +322,23 @@ struct FuelSettings: Codable, Equatable, Hashable {
     }
 
     private var hasTrustedOfficialEvidence: Bool {
-        guard currency == .cad,
-              let fuelType,
+        guard let fuelType,
               fuelType.supportsLiquidFuelEstimate,
               pricePerLiter.isFinite,
-              (0.20...5.00).contains(pricePerLiter),
               OfficialFuelPriceEvidenceContract.hasTrustedSource(
                   identifier: sourceIdentifier,
                   url: sourceURL
               ),
               let locality else {
+            return false
+        }
+        let currencyAndPriceValid: Bool = {
+            if sourceIdentifier == OfficialFuelPriceEvidenceContract.burkinaIdentifier {
+                return currency == .xof && (300.0...2500.0).contains(pricePerLiter)
+            }
+            return currency == .cad && (0.20...5.00).contains(pricePerLiter)
+        }()
+        guard currencyAndPriceValid else {
             return false
         }
         let normalizedLocality = locality.trimmingCharacters(in: .whitespacesAndNewlines)

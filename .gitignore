@@ -17,3 +17,7 @@ ios/build/
 .playwright-mcp/
 android/.gradle/
 android/**/build/
+
+# Données de trajets réels (même anonymisées) : jamais dans git
+research/colab-reliability/data/
+__pycache__/

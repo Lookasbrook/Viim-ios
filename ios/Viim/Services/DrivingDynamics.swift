@@ -20,6 +20,28 @@ struct DrivingDynamics: Equatable {
     let analyzedDurationSec: Double
     /// Distance de reference pour normaliser les evenements.
     let distanceKm: Double
+    /// Type de vehicule associe pour selectionner la courbe physique VSP.
+    let vehicleType: VehicleType
+
+    init(
+        meanMovingSpeedKmh: Double,
+        idleRatio: Double,
+        hardAccelerationCount: Int,
+        hardBrakingCount: Int,
+        accelerationRms: Double,
+        analyzedDurationSec: Double,
+        distanceKm: Double,
+        vehicleType: VehicleType = .voiture
+    ) {
+        self.meanMovingSpeedKmh = meanMovingSpeedKmh
+        self.idleRatio = idleRatio
+        self.hardAccelerationCount = hardAccelerationCount
+        self.hardBrakingCount = hardBrakingCount
+        self.accelerationRms = accelerationRms
+        self.analyzedDurationSec = analyzedDurationSec
+        self.distanceKm = distanceKm
+        self.vehicleType = vehicleType
+    }
 
     var abruptEventsPer10Km: Double? {
         guard distanceKm > 0.2 else {
@@ -112,6 +134,35 @@ enum DrivingDynamicsAnalyzer {
             return nil
         }
 
+        // Traces denses : lissage Kalman 1D + RTS + seuils calibres par type de vehicule
+        if validPoints.count >= KalmanTripFilter.minimumSamplesForKalman {
+            let syntheticSamples = validPoints.map {
+                LocationSample(
+                    timestamp: $0.timestamp,
+                    latitude: 0,
+                    longitude: 0,
+                    speedKmh: $0.speedKmh,
+                    horizontalAccuracy: $0.horizontalAccuracy,
+                    speedAccuracy: $0.speedAccuracy
+                )
+            }
+            let kalman = KalmanTripFilter.filter(
+                samples: syntheticSamples,
+                vehicleType: vehicleType,
+                allowUnknownSpeedAccuracyForDynamics: allowUnknownSpeedAccuracy
+            )
+            let params = ViimVNextModelBundle.shared?.params(for: vehicleType)
+                ?? ViimKalmanVehicleParams.defaults(for: vehicleType)
+            if let smoothed = kalmanDynamics(
+                speeds: kalman.filteredSpeeds,
+                vehicleType: vehicleType,
+                distanceKm: distanceKm,
+                params: params
+            ) {
+                return smoothed
+            }
+        }
+
         var analyzedDuration: TimeInterval = 0
         var idleDuration: TimeInterval = 0
         var movingSpeedWeightedSum = 0.0
@@ -182,7 +233,106 @@ enum DrivingDynamicsAnalyzer {
             hardBrakingCount: hardBrakings,
             accelerationRms: accelerationRms,
             analyzedDurationSec: analyzedDuration,
-            distanceKm: distanceKm
+            distanceKm: distanceKm,
+            vehicleType: vehicleType
+        )
+    }
+
+    private static func kalmanDynamics(
+        speeds: [KalmanSpeedSample],
+        vehicleType: VehicleType,
+        distanceKm: Double,
+        params: ViimKalmanVehicleParams
+    ) -> DrivingDynamics? {
+        guard speeds.count >= 2 else { return nil }
+        var analyzedDuration: TimeInterval = 0
+        var idleDuration: TimeInterval = 0
+        var movingSpeedWeightedSum = 0.0
+        var movingDuration: TimeInterval = 0
+        var hardAccelerations = 0
+        var hardBrakings = 0
+        var positiveAccelerationSquaredSum = 0.0
+        var positiveAccelerationDuration: TimeInterval = 0
+
+        var accDuration: TimeInterval = 0
+        var brkDuration: TimeInterval = 0
+        var accCounted = false
+        var brkCounted = false
+
+        for (previous, current) in zip(speeds, speeds.dropFirst()) {
+            let interval = current.timestamp.timeIntervalSince(previous.timestamp)
+            guard interval >= minimumPairInterval, interval <= maximumPairInterval else {
+                accDuration = 0
+                brkDuration = 0
+                accCounted = false
+                brkCounted = false
+                continue
+            }
+
+            analyzedDuration += interval
+            let avgSpeedKmh = 0.5 * (previous.speedMs + current.speedMs) * 3.6
+            if avgSpeedKmh < idleSpeedThresholdKmh {
+                idleDuration += interval
+            } else {
+                movingSpeedWeightedSum += avgSpeedKmh * interval
+                movingDuration += interval
+            }
+
+            let aSeg = (current.speedMs - previous.speedMs) / interval
+            let sigASeg = sqrt(previous.speedStdMs * previous.speedStdMs + current.speedStdMs * current.speedStdMs) / interval
+            let aEst = 0.5 * aSeg + 0.5 * current.accelMs2
+            let sigA = min(sigASeg, max(0.25, current.accelStdMs2))
+
+            let aLower = aEst - params.dynZUnc * sigA
+            let aUpper = aEst + params.dynZUnc * sigA
+
+            if aLower >= params.dynAccThresh {
+                accDuration += interval
+                brkDuration = 0
+                brkCounted = false
+                if accDuration >= params.dynMinSec && !accCounted {
+                    hardAccelerations += 1
+                    accCounted = true
+                }
+            } else if aUpper <= params.dynBrkThresh {
+                brkDuration += interval
+                accDuration = 0
+                accCounted = false
+                if brkDuration >= params.dynMinSec && !brkCounted {
+                    hardBrakings += 1
+                    brkCounted = true
+                }
+            } else {
+                if aEst < 0.8 {
+                    accDuration = 0
+                    accCounted = false
+                }
+                if aEst > -0.8 {
+                    brkDuration = 0
+                    brkCounted = false
+                }
+            }
+
+            if aEst > 0 {
+                let netA2 = max(0, aEst * aEst - 0.5 * sigA * sigA)
+                positiveAccelerationSquaredSum += netA2 * interval
+                positiveAccelerationDuration += interval
+            }
+        }
+
+        guard analyzedDuration >= minimumAnalyzedDuration else { return nil }
+        let accelerationRms = positiveAccelerationDuration > 0
+            ? (positiveAccelerationSquaredSum / positiveAccelerationDuration).squareRoot()
+            : 0
+        return DrivingDynamics(
+            meanMovingSpeedKmh: movingDuration > 0 ? movingSpeedWeightedSum / movingDuration : 0,
+            idleRatio: idleDuration / analyzedDuration,
+            hardAccelerationCount: hardAccelerations,
+            hardBrakingCount: hardBrakings,
+            accelerationRms: accelerationRms,
+            analyzedDurationSec: analyzedDuration,
+            distanceKm: distanceKm,
+            vehicleType: vehicleType
         )
     }
 }
@@ -223,23 +373,80 @@ extension DrivingDynamics {
     }
 
     private var speedFuelConsumptionFactor: Double {
-        DrivingDynamics.speedFuelConsumptionFactor(forMeanMovingSpeedKmh: meanMovingSpeedKmh)
+        switch vehicleType {
+        case .moto:
+            return DrivingDynamics.speedFuelConsumptionFactor(
+                forMeanMovingSpeedKmh: meanMovingSpeedKmh,
+                vehicleType: .moto
+            )
+        case .velo:
+            return 1.0
+        case .voiture:
+            return DrivingDynamics.speedFuelConsumptionFactor(forMeanMovingSpeedKmh: meanMovingSpeedKmh)
+        }
     }
 
-    /// Interpolation lineaire par morceaux entre des points d'ancrage plutot
-    /// qu'une fonction en escalier : une meme conduite a 45 ou 62 km/h ne doit
-    /// pas retomber sur la meme valeur plate. Les ancres reprennent les regimes
-    /// de l'ancien bareme (stop-and-go urbain et tres haute vitesse plus
-    /// gourmands que le cycle mixte), la forme est juste continue.
+    /// Courbe baseline voiture preservee pour la compatibilite avec l'appel a 1 argument.
     static func speedFuelConsumptionFactor(forMeanMovingSpeedKmh speedKmh: Double) -> Double {
-        let anchors: [(speed: Double, factor: Double)] = [
-            (15, 1.20),
-            (27.5, 1.12),
-            (45, 1.05),
-            (72.5, 1.00),
-            (100, 1.05),
-            (120, 1.12)
-        ]
+        interpolateFuelAnchors(
+            speedKmh: speedKmh,
+            anchors: [
+                (15, 1.20),
+                (27.5, 1.12),
+                (45, 1.05),
+                (72.5, 1.00),
+                (100, 1.05),
+                (120, 1.12)
+            ]
+        )
+    }
+
+    /// Courbes physiques VSP (Vehicle Specific Power) differenciees Moto vs Voiture :
+    /// une moto 125cc atteint son optimum vers 25-40 km/h et subit une trainee
+    /// aerodynamique forte au-dela de 65 km/h ; une voiture culmine vers 55 km/h.
+    static func speedFuelConsumptionFactor(
+        forMeanMovingSpeedKmh speedKmh: Double,
+        vehicleType: VehicleType
+    ) -> Double {
+        switch vehicleType {
+        case .velo:
+            return 1.0
+        case .moto:
+            return interpolateFuelAnchors(
+                speedKmh: speedKmh,
+                anchors: [
+                    (15, 1.217),
+                    (25, 1.003),
+                    (30, 1.000),
+                    (35, 1.034),
+                    (48, 1.236),
+                    (65, 1.670),
+                    (85, 2.427),
+                    (105, 3.560)
+                ]
+            )
+        case .voiture:
+            return interpolateFuelAnchors(
+                speedKmh: speedKmh,
+                anchors: [
+                    (15, 1.873),
+                    (27.5, 1.255),
+                    (45, 1.024),
+                    (55, 0.975),
+                    (60, 0.980),
+                    (65, 0.995),
+                    (72.5, 1.049),
+                    (95, 1.257),
+                    (120, 1.724)
+                ]
+            )
+        }
+    }
+
+    private static func interpolateFuelAnchors(
+        speedKmh: Double,
+        anchors: [(speed: Double, factor: Double)]
+    ) -> Double {
 
         guard let first = anchors.first, let last = anchors.last else {
             return 1.0
@@ -331,6 +538,16 @@ enum ElevationProfileAnalyzer {
             .sorted { $0.timestamp < $1.timestamp }
         guard validPoints.count >= 2 else {
             return nil
+        }
+
+        if validPoints.count >= 10,
+           let rtsProfile = KalmanTripFilter.elevationProfile(
+               points: validPoints.map {
+                   ($0.timestamp, $0.latitude, $0.longitude, $0.horizontalAccuracy, $0.altitudeMeters, $0.verticalAccuracy)
+               },
+               referenceDistanceKm: referenceDistanceKm
+           ) {
+            return rtsProfile
         }
 
         var windowStart = validPoints[0]

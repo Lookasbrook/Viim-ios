@@ -75,6 +75,7 @@ struct TripRecord: Identifiable, Equatable {
     let qualityFormulaVersion: String
     let isCalibration: Bool
     let vehicleType: VehicleType
+    var role: TripRole = .conducteur
     let synced: Bool
 
     var isTrustedForDisplay: Bool {
@@ -177,6 +178,10 @@ struct DrivingSummary: Equatable {
     var fuelCurrency: SupportedCurrency?
     var fuelEligibleTripCount: Int
     var fuelCostEligibleTripCount: Int
+    var fuelEligibleKm: Double = 0
+    var fuelCostEligibleKm: Double = 0
+    var nightDurationSec: Int = 0
+    var nightTripCount: Int = 0
     // Champ historique conserve uniquement pour la compatibilite du modele.
     // Il n'alimente plus aucun affichage sans instantane prix/devise/source.
     var fuelFCFA: Int?
@@ -221,6 +226,10 @@ struct DrivingSummary: Equatable {
         fuelCurrency: nil,
         fuelEligibleTripCount: 0,
         fuelCostEligibleTripCount: 0,
+        fuelEligibleKm: 0,
+        fuelCostEligibleKm: 0,
+        nightDurationSec: 0,
+        nightTripCount: 0,
         fuelFCFA: nil,
         pendingSyncCount: 0
     )
@@ -709,11 +718,22 @@ struct TripStore {
     }
 
     func fetchSummary(since startDate: Date? = nil) throws -> DrivingSummary {
+        try fetchSummary(from: startDate, to: nil)
+    }
+
+    func fetchSummary(from startDate: Date?, to endDate: Date?) throws -> DrivingSummary {
         try context.performAndWait {
             let request = NSFetchRequest<NSManagedObject>(entityName: "Trip")
             request.sortDescriptors = []
+            var predicates: [NSPredicate] = []
             if let startDate {
-                request.predicate = NSPredicate(format: "endDate >= %@", startDate as NSDate)
+                predicates.append(NSPredicate(format: "endDate >= %@", startDate as NSDate))
+            }
+            if let endDate {
+                predicates.append(NSPredicate(format: "endDate < %@", endDate as NSDate))
+            }
+            if !predicates.isEmpty {
+                request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: predicates)
             }
 
             let records = try context.fetch(request).compactMap(Self.record(from:))
@@ -721,7 +741,27 @@ struct TripStore {
                 tripIDs: records.map(\.id),
                 in: context
             )
-            return Self.summary(from: records, eligibilityByTripID: eligibilityByTripID)
+            return Self.summary(
+                from: records,
+                eligibilityByTripID: eligibilityByTripID,
+                calendar: calendar
+            )
+        }
+    }
+
+    @discardableResult
+    func updateRole(_ role: TripRole, for tripID: UUID) throws -> Bool {
+        try context.performAndWait {
+            let request = NSFetchRequest<NSManagedObject>(entityName: "Trip")
+            request.predicate = NSPredicate(format: "id == %@", tripID as CVarArg)
+            request.fetchLimit = 1
+            guard let object = try context.fetch(request).first else {
+                return false
+            }
+            object.setValue(role.rawValue, forKey: "role")
+            object.setValue(false, forKey: "synced")
+            try context.save()
+            return true
         }
     }
 
@@ -857,6 +897,7 @@ struct TripStore {
             qualityFormulaVersion: object.value(forKey: "qualityFormulaVersion") as? String ?? TripQualityReport.legacyUnverified.formulaVersion,
             isCalibration: object.value(forKey: "isCalibration") as? Bool ?? true,
             vehicleType: vehicleType,
+            role: (object.value(forKey: "role") as? String).flatMap(TripRole.init(persistedValue:)) ?? .conducteur,
             synced: object.value(forKey: "synced") as? Bool ?? false
         )
     }
@@ -928,18 +969,23 @@ struct TripStore {
 
     private static func summary(
         from records: [TripRecord],
-        eligibilityByTripID: [UUID: Bool] = [:]
+        eligibilityByTripID: [UUID: Bool] = [:],
+        calendar: Calendar = .current
     ) -> DrivingSummary {
         let candidateTripCount = records.count
         let records = records.filter { record in
             eligibilityByTripID[record.id]
                 ?? record.isReliableEnoughForSummary(learningProfile: .insufficientData)
         }
-        let scoreEligibleTripCount = records.compactMap(\.score).count
-        let completeScoreTripCount = records.filter {
+        // Les trajets en tant que passager restent comptes dans les trajets et km,
+        // mais sont exclus des notes et de la consommation carburant.
+        let driverRecords = records.filter { $0.role != .passagerTransport }
+        let scoreEligibleTripCount = driverRecords.compactMap(\.score).count
+        let completeScoreTripCount = driverRecords.filter {
             $0.score != nil && $0.scoreVitesse != nil && $0.scoreFluidite != nil && $0.scoreEco != nil
         }.count
-        let fuelRecords = records.filter { $0.fuelLiters != nil }
+        let fuelRecords = driverRecords.filter { $0.fuelLiters != nil }
+        let fuelEligibleKm = fuelRecords.reduce(0.0) { $0 + $1.distanceKm }
         let totalFuelLiters = fuelRecords.isEmpty
             ? nil
             : fuelRecords.compactMap(\.fuelLiters).reduce(0, +)
@@ -951,12 +997,15 @@ struct TripStore {
         let totalFuelUpperBound = !fuelRecords.isEmpty && fuelUpperBounds.count == fuelRecords.count
             ? fuelUpperBounds.reduce(0, +)
             : nil
-        let costSnapshots = records.compactMap { record -> (amount: Int, lower: Int?, upper: Int?, currency: SupportedCurrency)? in
+        let costRecords = driverRecords.filter {
+            $0.fuelCostMinorUnits != nil && $0.fuelCurrency != nil
+        }
+        let costSnapshots = costRecords.compactMap { record -> (amount: Int, lower: Int?, upper: Int?, currency: SupportedCurrency, distanceKm: Double)? in
             guard let amount = record.fuelCostMinorUnits,
                   let currency = record.fuelCurrency else {
                 return nil
             }
-            return (amount, record.fuelCostLowerBoundMinorUnits, record.fuelCostUpperBoundMinorUnits, currency)
+            return (amount, record.fuelCostLowerBoundMinorUnits, record.fuelCostUpperBoundMinorUnits, currency, record.distanceKm)
         }
         let snapshotCurrencies = Set(costSnapshots.map(\.currency))
         let summaryCurrency = !costSnapshots.isEmpty && snapshotCurrencies.count == 1
@@ -965,6 +1014,9 @@ struct TripStore {
         let snapshotCost = summaryCurrency == nil
             ? nil
             : costSnapshots.reduce(0) { $0 + $1.amount }
+        let fuelCostEligibleKm = summaryCurrency == nil
+            ? 0
+            : costSnapshots.reduce(0.0) { $0 + $1.distanceKm }
         let lowerCostSnapshots = costSnapshots.compactMap(\.lower)
         let upperCostSnapshots = costSnapshots.compactMap(\.upper)
         let snapshotLowerCost = summaryCurrency != nil && lowerCostSnapshots.count == costSnapshots.count
@@ -974,6 +1026,21 @@ struct TripStore {
             ? upperCostSnapshots.reduce(0, +)
             : nil
 
+        var nightDurationSec = 0
+        var nightTripCount = 0
+        for record in records {
+            let nightSec = nightOverlapSeconds(
+                start: record.startDate,
+                end: record.endDate,
+                durationSec: record.durationSec,
+                calendar: calendar
+            )
+            if nightSec > 0 {
+                nightDurationSec += nightSec
+                nightTripCount += 1
+            }
+        }
+
         return DrivingSummary(
             candidateTripCount: candidateTripCount,
             includedTripCount: records.count,
@@ -981,10 +1048,10 @@ struct TripStore {
             tripsCount: records.count,
             totalKm: records.reduce(0) { $0 + $1.distanceKm },
             totalDurationSec: records.reduce(0) { $0 + $1.durationSec },
-            avgScore: averageScore(records.compactMap(\.score)),
-            avgScoreVitesse: averageScore(records.compactMap(\.scoreVitesse)),
-            avgScoreFluidite: averageScore(records.compactMap(\.scoreFluidite)),
-            avgScoreEco: averageScore(records.compactMap(\.scoreEco)),
+            avgScore: averageScore(driverRecords.compactMap(\.score)),
+            avgScoreVitesse: averageScore(driverRecords.compactMap(\.scoreVitesse)),
+            avgScoreFluidite: averageScore(driverRecords.compactMap(\.scoreFluidite)),
+            avgScoreEco: averageScore(driverRecords.compactMap(\.scoreEco)),
             scoreEligibleTripCount: scoreEligibleTripCount,
             completeScoreTripCount: completeScoreTripCount,
             fuelLiters: totalFuelLiters,
@@ -996,9 +1063,32 @@ struct TripStore {
             fuelCurrency: summaryCurrency,
             fuelEligibleTripCount: fuelRecords.count,
             fuelCostEligibleTripCount: costSnapshots.count,
+            fuelEligibleKm: fuelEligibleKm,
+            fuelCostEligibleKm: fuelCostEligibleKm,
+            nightDurationSec: nightDurationSec,
+            nightTripCount: nightTripCount,
             fuelFCFA: nil,
             pendingSyncCount: records.filter { !$0.synced }.count
         )
+    }
+
+    static func nightOverlapSeconds(
+        start: Date,
+        end: Date,
+        durationSec: Int,
+        calendar: Calendar = .current
+    ) -> Int {
+        let startHour = calendar.component(.hour, from: start)
+        let endHour = calendar.component(.hour, from: end)
+        let isNightStart = startHour >= 19 || startHour < 6
+        let isNightEnd = endHour >= 19 || endHour < 6
+        if isNightStart && isNightEnd {
+            return max(0, durationSec)
+        }
+        if isNightStart || isNightEnd {
+            return max(0, durationSec / 2)
+        }
+        return 0
     }
 
     private static func averageScore(_ values: [Int]) -> Int? {

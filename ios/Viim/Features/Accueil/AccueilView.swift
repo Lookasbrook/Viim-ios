@@ -8,42 +8,74 @@ struct AccueilView: View {
     @EnvironmentObject private var motionActivityService: MotionActivityService
     @EnvironmentObject private var protectionReadinessService: ProtectionReadinessService
     @EnvironmentObject private var tripManager: TripManager
+    @EnvironmentObject private var vehicleModeDetector: VehicleModeConsistencyDetector
+    @EnvironmentObject private var roadCompanionEngine: RoadCompanionEngine
+    @EnvironmentObject private var roadConditionsEngine: RoadConditionsEngine
     @State private var hasAppeared = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 12) {
-                    HomeHero(firstName: onboardingStore.profile?.firstName)
-                        .staggeredAppear(hasAppeared, index: 0)
+                    HomeHero(
+                        firstName: onboardingStore.profile?.firstName,
+                        vehicleType: onboardingStore.profile?.vehicleType,
+                        statusKey: heroPillKey,
+                        isTrackingActive: locationService.tripPhase == .active
+                    )
+                    .staggeredAppear(hasAppeared, index: 0)
+
+                    if let hazardBanner = roadConditionsEngine.activeHazardBanner {
+                        WeatherHazardBanner(
+                            hazard: hazardBanner,
+                            onDismiss: { roadConditionsEngine.dismissBanner() }
+                        )
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+
+                    if let approach = roadCompanionEngine.activeApproachAlert {
+                        CompanionApproachBanner(
+                            alert: approach,
+                            onDismiss: { roadCompanionEngine.dismissApproachAlert() }
+                        )
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+
+                    if let mismatch = vehicleModeDetector.mismatchAlert {
+                        VehicleModeMismatchBanner(
+                            alert: mismatch,
+                            onDismiss: { vehicleModeDetector.dismissAlert() }
+                        )
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
 
                     if protectionReadinessService.snapshot.collectionHealth.isBackgroundCaptureStalled {
                         CollectionStalledBanner(onOpenSettings: openSystemSettings)
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
 
-                    VehicleTrackingCard(
-                        profile: onboardingStore.profile,
-                        statusKey: tripDetectionDetailKey,
-                        statusStyle: tripDetectionStyle
-                    )
-                    .staggeredAppear(hasAppeared, index: 1)
+                    if !locationService.collectionReadiness.isReadyForBackground {
+                        AutoDetectionStatusCard(
+                            authorizationState: locationService.authorizationState,
+                            collectionReadiness: locationService.collectionReadiness,
+                            movementPhase: motionActivityService.phase,
+                            isMonitoring: locationService.isMonitoring,
+                            isPassiveWakeupMonitoring: locationService.isPassiveWakeupMonitoring,
+                            tripPhase: locationService.tripPhase,
+                            collectionHealth: protectionReadinessService.snapshot.collectionHealth,
+                            speedKmh: locationService.isCurrentSpeedFresh ? locationService.currentSpeedKmh : nil,
+                            onEnableBackgroundDetection: {
+                                locationService.requestBackgroundAuthorization()
+                            },
+                            onOpenSettings: openSystemSettings
+                        )
+                        .staggeredAppear(hasAppeared, index: 1)
+                    }
 
-                    AutoDetectionStatusCard(
-                        authorizationState: locationService.authorizationState,
-                        collectionReadiness: locationService.collectionReadiness,
-                        movementPhase: motionActivityService.phase,
-                        isMonitoring: locationService.isMonitoring,
-                        isPassiveWakeupMonitoring: locationService.isPassiveWakeupMonitoring,
-                        tripPhase: locationService.tripPhase,
-                        collectionHealth: protectionReadinessService.snapshot.collectionHealth,
-                        speedKmh: locationService.isCurrentSpeedFresh ? locationService.currentSpeedKmh : nil,
-                        onEnableBackgroundDetection: {
-                            locationService.requestBackgroundAuthorization()
-                        },
-                        onOpenSettings: openSystemSettings
-                    )
-                    .staggeredAppear(hasAppeared, index: 2)
+                    if !roadConditionsEngine.evaluation.isOfflineFallback || roadConditionsEngine.evaluation.severity >= .moderate {
+                        HomeWeatherStrip(evaluation: roadConditionsEngine.evaluation)
+                            .staggeredAppear(hasAppeared, index: 1)
+                    }
 
                     if let outcome = tripManager.lastPersistenceOutcome {
                         CaptureOutcomeCard(outcome: outcome)
@@ -64,10 +96,14 @@ struct AccueilView: View {
                         hasPersistenceError: tripManager.hasPersistenceError,
                         fuelSettings: onboardingStore.fuelSettings
                     )
-                    .staggeredAppear(hasAppeared, index: 3)
+                    .staggeredAppear(hasAppeared, index: 2)
 
-                    statusCard
-                        .staggeredAppear(hasAppeared, index: 4)
+                    VehicleTrackingCard(
+                        profile: onboardingStore.profile,
+                        statusKey: tripDetectionDetailKey,
+                        statusStyle: tripDetectionStyle
+                    )
+                    .staggeredAppear(hasAppeared, index: 3)
 
                     HStack {
                         Text("home.recentTrips.title")
@@ -106,12 +142,14 @@ struct AccueilView: View {
                             }
                         }
                     }
-                    .staggeredAppear(hasAppeared, index: 5)
+                    .staggeredAppear(hasAppeared, index: 4)
                 }
                 .padding(.horizontal, 14)
                 .padding(.bottom, 18)
                 .animation(.spring(response: 0.45, dampingFraction: 0.85), value: locationService.tripPhase)
                 .animation(.spring(response: 0.45, dampingFraction: 0.85), value: tripManager.lastPersistenceOutcome)
+                .animation(.spring(response: 0.45, dampingFraction: 0.85), value: vehicleModeDetector.mismatchAlert)
+                .animation(.spring(response: 0.45, dampingFraction: 0.85), value: roadConditionsEngine.activeHazardBanner)
             }
             .background(ViimColors.background.ignoresSafeArea())
             .navigationTitle("home.title")
@@ -138,42 +176,13 @@ struct AccueilView: View {
         }
     }
 
-    private var statusCard: some View {
-        ViimCard {
-            VStack(spacing: 0) {
-                HomeStatusRow(
-                    icon: "location.fill",
-                    titleKey: "home.status.tripDetection",
-                    detailKey: tripDetectionDetailKey,
-                    tint: tripDetectionTint
-                )
-                HomeStatusRow(
-                    icon: "waveform.path.ecg",
-                    titleKey: "home.status.collectionHealth",
-                    detailKey: collectionHealthStatus.localizedDetailKey,
-                    tint: collectionHealthStatus.tint
-                )
-                HomeStatusRow(
-                    icon: "exclamationmark.triangle.fill",
-                    titleKey: "home.status.collisionDetection",
-                    detailKey: collisionDetectionStatus.localizedDetailKey,
-                    tint: collisionDetectionStatus.tint
-                )
-                HomeStatusRow(
-                    icon: "person.2.fill",
-                    titleKey: "home.status.familyAlert",
-                    detailKey: familyAlertStatus.localizedDetailKey,
-                    tint: familyAlertStatus.tint
-                )
-                HomeStatusRow(
-                    icon: "wifi",
-                    titleKey: "home.status.network",
-                    detailKey: networkStatus.localizedDetailKey,
-                    tint: networkStatus.tint,
-                    showsDivider: false
-                )
-            }
+    private var heroPillKey: LocalizedStringKey {
+        if locationService.tripPhase == .active {
+            return "location.trip.active"
         }
+        return locationService.collectionReadiness.isReadyForBackground
+            ? "home.hero.ready"
+            : "home.hero.locationRequired"
     }
 
     private var tripDetectionDetailKey: LocalizedStringKey {
@@ -204,28 +213,6 @@ struct AccueilView: View {
         HomeStatusPresenter.tripCollection(
             protectionReadinessService.snapshot.tripCollection
         ).tone
-    }
-
-    private var collisionDetectionStatus: HomeStatusPresentation {
-        HomeStatusPresenter.collisionDetection(
-            protectionReadinessService.snapshot.automaticCollision
-        )
-    }
-
-    private var collectionHealthStatus: HomeStatusPresentation {
-        HomeStatusPresenter.collectionHealth(
-            protectionReadinessService.snapshot.collectionHealth.state
-        )
-    }
-
-    private var familyAlertStatus: HomeStatusPresentation {
-        HomeStatusPresenter.manualAlerts(
-            protectionReadinessService.snapshot.manualAlerts
-        )
-    }
-
-    private var networkStatus: HomeStatusPresentation {
-        HomeStatusPresenter.network(protectionReadinessService.snapshot.network)
     }
 }
 
@@ -461,45 +448,67 @@ enum HomeStatusPresenter {
 
 private struct HomeHero: View {
     let firstName: String?
+    var vehicleType: VehicleType? = nil
+    var statusKey: LocalizedStringKey = "home.monitoring.status.passiveWakeup"
+    var isTrackingActive = false
     @State private var routeDrawn = false
 
     var body: some View {
         ZStack(alignment: .leading) {
             LinearGradient(
-                colors: [ViimColors.navy, Color(hex: 0x0E1E30)],
+                colors: [ViimColors.indigoPagne, Color(hex: 0x1B2256)],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
 
-            // Halos discrets pour donner de la profondeur au fond navy.
             Circle()
-                .fill(ViimColors.blue.opacity(0.18))
+                .fill(ViimColors.laterite.opacity(0.24))
                 .frame(width: 190, height: 190)
-                .blur(radius: 40)
-                .offset(x: 220, y: -60)
+                .blur(radius: 38)
+                .offset(x: 210, y: -55)
             Circle()
-                .fill(ViimColors.gold.opacity(0.10))
+                .fill(ViimColors.soleilFaso.opacity(0.14))
                 .frame(width: 150, height: 150)
                 .blur(radius: 36)
-                .offset(x: -60, y: 80)
+                .offset(x: -50, y: 80)
 
-            // Trace de route qui se dessine a l'ouverture : le motif metier de
-            // Viim (le trajet) devient la signature visuelle de l'Accueil.
-            HeroRoute(drawn: routeDrawn)
+            SunriseHorizon(vehicleType: vehicleType ?? .moto, animate: routeDrawn)
 
             VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 0) {
-                    Text(verbatim: "Viim")
-                        .foregroundStyle(.white)
-                    Text(verbatim: ".")
-                        .foregroundStyle(ViimColors.gold)
+                HStack(spacing: 8) {
+                    HStack(spacing: 0) {
+                        Text(verbatim: "Viim")
+                            .foregroundStyle(.white)
+                        Text(verbatim: ".")
+                            .foregroundStyle(ViimColors.laterite)
+                    }
+                    .font(.system(size: 17, weight: .heavy, design: .rounded))
+
+                    Spacer(minLength: 8)
+
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(isTrackingActive ? ViimColors.vertNere : ViimColors.soleilFaso)
+                            .frame(width: 6, height: 6)
+                        if let vehicleType {
+                            Image(systemName: vehicleType.symbolName)
+                                .font(.caption2.weight(.bold))
+                        }
+                        Text(statusKey)
+                            .font(.caption2.weight(.bold))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(.white.opacity(0.94))
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(.white.opacity(0.14))
+                    .clipShape(Capsule())
                 }
-                .font(.system(size: 17, weight: .heavy, design: .rounded))
-                .padding(.bottom, 6)
+                .padding(.bottom, 4)
 
                 Text(greetingKey)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.72))
+                    .foregroundStyle(.white.opacity(0.80))
                 Text(displayName)
                     .font(.system(size: 30, weight: .heavy, design: .rounded))
                     .foregroundStyle(.white)
@@ -507,20 +516,17 @@ private struct HomeHero: View {
                     .minimumScaleFactor(0.7)
                 Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(ViimColors.gold.opacity(0.9))
+                    .foregroundStyle(ViimColors.soleilFaso)
                     .padding(.top, 1)
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 16)
         }
-        .frame(height: 158)
+        .frame(height: 164)
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .shadow(color: ViimColors.navy.opacity(0.30), radius: 10, x: 0, y: 5)
         .onAppear {
             guard !routeDrawn else { return }
-            withAnimation(.easeOut(duration: 1.4).delay(0.3)) {
-                routeDrawn = true
-            }
+            routeDrawn = true
         }
         .accessibilityElement(children: .combine)
     }
@@ -533,6 +539,120 @@ private struct HomeHero: View {
     private var displayName: String {
         let trimmed = firstName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return trimmed.isEmpty ? String(localized: "home.greeting.defaultName") : trimmed
+    }
+}
+
+private struct VehicleModeMismatchBanner: View {
+    let alert: VehicleModeMismatchAlert
+    let onDismiss: () -> Void
+
+    var body: some View {
+        ViimCard {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
+                        .font(.headline)
+                        .foregroundStyle(ViimColors.warningText)
+                    Text("home.modeMismatch.title")
+                        .font(.system(size: 13, weight: .heavy))
+                        .foregroundStyle(ViimColors.text)
+                    Spacer(minLength: 0)
+                    ViimChip(titleKey: LocalizedStringKey(alert.detectedMode.localizedTitleKey), style: .warning)
+                }
+
+                Text(
+                    String.localizedStringWithFormat(
+                        String(localized: "home.modeMismatch.detailFormat"),
+                        String(localized: String.LocalizationValue(alert.detectedMode.localizedTitleKey)),
+                        alert.confidence * 100,
+                        alert.declaredVehicle.fallbackDisplayName
+                    )
+                )
+                .font(.caption)
+                .foregroundStyle(ViimColors.muted)
+                .fixedSize(horizontal: false, vertical: true)
+
+                HStack(spacing: 10) {
+                    NavigationLink {
+                        ProfilView()
+                    } label: {
+                        Text("home.modeMismatch.changeAction")
+                            .font(.caption.weight(.bold))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(ViimColors.blue)
+
+                    Button("home.modeMismatch.dismissAction", action: onDismiss)
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.bordered)
+                        .tint(ViimColors.muted)
+                }
+            }
+        }
+    }
+}
+
+private struct CompanionApproachBanner: View {
+    let alert: CompanionApproachAlert
+    let onDismiss: () -> Void
+
+    var body: some View {
+        ViimCard {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "shield.lefthalf.filled.badge.checkmark")
+                        .font(.headline)
+                        .foregroundStyle(severityColor)
+                    Text("companion.banner.title")
+                        .font(.system(size: 13, weight: .heavy))
+                        .foregroundStyle(ViimColors.text)
+                    Spacer(minLength: 0)
+                    ViimChip(titleKey: LocalizedStringKey(alert.zone.severity.localizedTitleKey), style: chipStyle)
+                }
+
+                Text(
+                    String.localizedStringWithFormat(
+                        String(localized: "companion.banner.distanceFormat"),
+                        alert.distanceMeters,
+                        alert.zone.title
+                    )
+                )
+                .font(.caption.weight(.bold))
+                .monospacedDigit()
+                .foregroundStyle(ViimColors.text)
+
+                Text(verbatim: alert.tip)
+                    .font(.caption)
+                    .foregroundStyle(ViimColors.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack {
+                    Spacer()
+                    Button("companion.banner.dismiss", action: onDismiss)
+                        .font(.caption.weight(.bold))
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .tint(severityColor)
+                }
+            }
+        }
+    }
+
+    private var severityColor: Color {
+        switch alert.zone.severity {
+        case .critical: return ViimColors.red
+        case .high: return ViimColors.warningText
+        case .medium: return ViimColors.blue
+        }
+    }
+
+    private var chipStyle: ViimChip.Style {
+        switch alert.zone.severity {
+        case .critical: return .danger
+        case .high: return .warning
+        case .medium: return .neutral
+        }
     }
 }
 
@@ -564,7 +684,7 @@ private struct HeroRoute: View {
                     .position(x: w * 0.42, y: h * 0.88)
 
                 PulsingDot(color: ViimColors.gold)
-                    .position(x: w * 0.90, y: h * 0.24)
+                    .position(x: w * 0.88, y: h * 0.60)
                     .opacity(drawn ? 1 : 0)
             }
         }
@@ -575,16 +695,114 @@ private struct HeroRoute: View {
         Path { path in
             path.move(to: CGPoint(x: width * 0.42, y: height * 0.88))
             path.addCurve(
-                to: CGPoint(x: width * 0.68, y: height * 0.52),
-                control1: CGPoint(x: width * 0.55, y: height * 0.92),
-                control2: CGPoint(x: width * 0.63, y: height * 0.74)
+                to: CGPoint(x: width * 0.66, y: height * 0.72),
+                control1: CGPoint(x: width * 0.54, y: height * 0.92),
+                control2: CGPoint(x: width * 0.60, y: height * 0.82)
             )
             path.addCurve(
-                to: CGPoint(x: width * 0.90, y: height * 0.24),
-                control1: CGPoint(x: width * 0.74, y: height * 0.30),
-                control2: CGPoint(x: width * 0.84, y: height * 0.22)
+                to: CGPoint(x: width * 0.88, y: height * 0.60),
+                control1: CGPoint(x: width * 0.74, y: height * 0.62),
+                control2: CGPoint(x: width * 0.82, y: height * 0.60)
             )
         }
+    }
+}
+
+private struct HomeWeatherStrip: View {
+    let evaluation: RoadConditionEvaluation
+
+    var body: some View {
+        ViimCard {
+            HStack(spacing: 10) {
+                Image(systemName: iconName)
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(tintColor)
+                    .frame(width: 32, height: 32)
+                    .background(tintColor.opacity(0.12))
+                    .clipShape(Circle())
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: evaluation.title)
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(ViimColors.text)
+                    Text(verbatim: evaluation.advice)
+                        .font(.caption)
+                        .foregroundStyle(ViimColors.muted)
+                        .lineLimit(2)
+                }
+
+                Spacer(minLength: 4)
+
+                if let badge = evaluation.summaryBadgeText {
+                    Text(verbatim: badge)
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(tintColor)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(tintColor.opacity(0.12))
+                        .clipShape(Capsule())
+                }
+            }
+        }
+    }
+
+    private var tintColor: Color {
+        switch evaluation.severity {
+        case .critical: ViimColors.red
+        case .high: ViimColors.warningText
+        case .moderate: ViimColors.blue
+        case .info: ViimColors.green
+        }
+    }
+
+    private var iconName: String {
+        switch evaluation.severity {
+        case .critical, .high: "exclamationmark.triangle.fill"
+        case .moderate: "cloud.rain.fill"
+        case .info: "cloud.sun.fill"
+        }
+    }
+}
+
+private struct WeatherHazardBanner: View {
+    let hazard: RoadConditionHazard
+    let onDismiss: () -> Void
+
+    var body: some View {
+        ViimCard {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "cloud.bolt.rain.fill")
+                        .font(.headline)
+                        .foregroundStyle(tint)
+                    Text(verbatim: hazard.title)
+                        .font(.system(size: 13, weight: .heavy))
+                        .foregroundStyle(ViimColors.text)
+                    Spacer(minLength: 0)
+                    Text(verbatim: hazard.metricLabel)
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(tint)
+                }
+
+                Text(verbatim: hazard.advice)
+                    .font(.caption)
+                    .foregroundStyle(ViimColors.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack {
+                    Spacer()
+                    Button("companion.banner.dismiss", action: onDismiss)
+                        .font(.caption.weight(.bold))
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .tint(tint)
+                }
+            }
+        }
+    }
+
+    private var tint: Color {
+        hazard.severity == .critical ? ViimColors.red : ViimColors.warningText
     }
 }
 
@@ -912,44 +1130,40 @@ private struct ActiveTripStatusCard: View {
     let speedKmh: Double?
 
     var body: some View {
-        ViimCard {
-            VStack(alignment: .leading, spacing: 9) {
-                HStack(spacing: 8) {
-                    PulsingDot(color: ViimColors.success)
-                    Text("home.activeTrip.title")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(ViimColors.text)
-                    Spacer()
-                    ViimChip(titleKey: tripPhase.statusKey, style: .success)
-                }
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let elapsedSec = activeTrip.map { max(0, Int(context.date.timeIntervalSince($0.startedAt))) } ?? 0
+            ViimCard {
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack(spacing: 8) {
+                        PulsingDot(color: ViimColors.success)
+                        Text("home.activeTrip.title")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(ViimColors.text)
+                        Spacer()
+                        ViimChip(titleKey: tripPhase.statusKey, style: .success)
+                    }
 
-                HStack(spacing: 8) {
-                    SummaryMetricTile(
-                        value: DrivingValueFormatter.distanceText(kilometers: (activeTrip?.distanceMeters ?? 0) / 1_000),
-                        labelKey: "home.metric.distance.label",
-                        color: ViimColors.blue
-                    )
-                    SummaryMetricTile(
-                        value: DrivingValueFormatter.durationText(seconds: activeDurationSec),
-                        labelKey: "home.metric.duration.label",
-                        color: ViimColors.navy
-                    )
-                    SummaryMetricTile(
-                        value: speedKmh.map(DrivingValueFormatter.speedText(kmh:))
-                            ?? String(localized: "format.score.empty"),
-                        labelKey: "home.metric.speed.label",
-                        color: ViimColors.success
-                    )
+                    HStack(spacing: 8) {
+                        SummaryMetricTile(
+                            value: DrivingValueFormatter.distanceText(kilometers: (activeTrip?.distanceMeters ?? 0) / 1_000),
+                            labelKey: "home.metric.distance.label",
+                            color: ViimColors.blue
+                        )
+                        SummaryMetricTile(
+                            value: DrivingValueFormatter.durationText(seconds: elapsedSec),
+                            labelKey: "home.metric.duration.label",
+                            color: ViimColors.navy
+                        )
+                        SummaryMetricTile(
+                            value: speedKmh.map(DrivingValueFormatter.speedText(kmh:))
+                                ?? String(localized: "format.score.empty"),
+                            labelKey: "home.metric.speed.label",
+                            color: ViimColors.success
+                        )
+                    }
                 }
             }
         }
-    }
-
-    private var activeDurationSec: Int {
-        guard let activeTrip else {
-            return 0
-        }
-        return max(0, Int(Date().timeIntervalSince(activeTrip.startedAt)))
     }
 }
 
@@ -969,28 +1183,23 @@ private struct DailySummaryCard: View {
                     ViimChip(titleKey: summaryStatusKey, style: summaryStatusStyle)
                 }
 
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 10) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 10) {
                     SummaryMetricTile(
-                        value: DrivingValueFormatter.scoreText(scoreMetric),
-                        labelKey: "home.metric.score.label",
-                        color: scoreColor,
-                        isLarge: true
+                        value: String(summary.tripsCount),
+                        labelKey: "home.metric.trips.label"
                     )
                     SummaryMetricTile(
                         value: DrivingValueFormatter.distanceText(kilometers: summary.totalKm),
                         labelKey: "home.metric.distance.label"
                     )
                     SummaryMetricTile(
-                        value: String(summary.tripsCount),
-                        labelKey: "home.metric.trips.label"
-                    )
-                    SummaryMetricTile(
-                        value: DrivingValueFormatter.durationText(seconds: summary.totalDurationSec),
-                        labelKey: "home.metric.duration.label"
+                        value: DrivingValueFormatter.scoreText(scoreMetric),
+                        labelKey: "home.metric.score.label",
+                        color: scoreColor
                     )
                     SummaryMetricTile(
                         value: costText,
-                        labelKey: costLabelKey,
+                        labelKey: "home.metric.cost.label",
                         color: ViimColors.green
                     )
                 }
@@ -1018,11 +1227,8 @@ private struct DailySummaryCard: View {
 
     private var costText: String {
         let currency = summary.fuelCurrency ?? fuelSettings.currency
-        return DrivingValueFormatter.moneyRangeText(
-            lowerMinorUnits: summary.fuelCostLowerBoundMinorUnits,
-            upperMinorUnits: summary.fuelCostUpperBoundMinorUnits,
-            currency: currency
-        ) ?? DrivingValueFormatter.moneyText(costMetric, currency: currency)
+        let single = DrivingValueFormatter.moneyText(costMetric, currency: currency)
+        return costMetric.value != nil ? "≈ \(single)" : single
     }
 
     private var costLabelKey: LocalizedStringKey {
@@ -1056,7 +1262,7 @@ private struct SummaryMetricTile: View {
     var body: some View {
         VStack(spacing: 2) {
             Text(value)
-                .font(isLarge ? .system(size: 34, weight: .heavy) : .system(size: 17, weight: .bold))
+                .font((isLarge ? Font.system(size: 34, weight: .heavy, design: .rounded) : Font.system(size: 17, weight: .bold, design: .rounded)).monospacedDigit())
                 .foregroundStyle(color)
                 .lineLimit(1)
                 .minimumScaleFactor(0.65)
@@ -1154,8 +1360,12 @@ private struct RecentTripCard: View {
     var body: some View {
         ViimCard {
             HStack(spacing: 10) {
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .fill(trip.vehicleType.tint)
+                    .frame(width: 4, height: 56)
+
                 TripRoutePreview(trip: trip)
-                    .frame(width: 74, height: 64)
+                    .frame(width: 70, height: 64)
 
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 8) {
@@ -1230,17 +1440,13 @@ private struct RecentTripCard: View {
     private var fuelCostText: String {
         // Meme garde que la distance, la duree, la vitesse et le score : un
         // trajet non fiable ne doit pas exposer un cout precis derive de sa
-        // distance masquee. moneyRangeText court-circuiterait sinon le
-        // ReliableMetric via les bornes brutes encore stockees.
+        // distance masquee.
         guard trip.isTrustedForDisplay else {
             return String(localized: "format.score.empty")
         }
         let currency = trip.fuelCurrency ?? .xof
-        return DrivingValueFormatter.moneyRangeText(
-            lowerMinorUnits: trip.fuelCostLowerBoundMinorUnits,
-            upperMinorUnits: trip.fuelCostUpperBoundMinorUnits,
-            currency: currency
-        ) ?? DrivingValueFormatter.moneyText(fuelMetric, currency: currency)
+        let text = DrivingValueFormatter.moneyText(fuelMetric, currency: currency)
+        return fuelMetric.value != nil ? "≈ \(text)" : text
     }
 }
 
@@ -1323,13 +1529,46 @@ private struct RouteUnavailableMap: View {
 private struct TripDetailView: View {
     let trip: TripRecord
     let fuelSettings: FuelSettings
+    @EnvironmentObject private var tripManager: TripManager
+
+    private var liveTrip: TripRecord {
+        tripManager.recentTrips.first(where: { $0.id == trip.id }) ?? trip
+    }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
-                TripRouteMapSection(trip: trip)
+                TripRouteMapSection(trip: liveTrip)
 
-                if !trip.isTrustedForDisplay {
+                ViimCard {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Vous étiez sur ce trajet…")
+                            .font(.footnote.weight(.bold))
+                            .foregroundStyle(ViimColors.slateMuted)
+
+                        Picker(
+                            "Rôle sur ce trajet",
+                            selection: Binding(
+                                get: { liveTrip.role == .passagerTransport ? TripRole.passagerTransport : TripRole.conducteur },
+                                set: { newRole in
+                                    tripManager.updateTripRole(newRole, for: liveTrip.id)
+                                }
+                            )
+                        ) {
+                            Text("Au volant / guidon").tag(TripRole.conducteur)
+                            Text("Passager").tag(TripRole.passagerTransport)
+                        }
+                        .pickerStyle(.segmented)
+
+                        if liveTrip.role == .passagerTransport {
+                            Text("Trajet passager : exclu de votre note et de la consommation carburant.")
+                                .font(.footnote)
+                                .foregroundStyle(ViimColors.slateMuted)
+                        }
+                    }
+                }
+
+                if !liveTrip.isTrustedForDisplay {
                     ViimCard {
                         Label {
                             VStack(alignment: .leading, spacing: 4) {
@@ -1401,18 +1640,12 @@ private struct TripDetailView: View {
     }
 
     private var fuelCostText: String {
-        // Aligne le cout sur les autres tuiles : masque tant que le trajet
-        // n'est pas fiable, sinon moneyRangeText afficherait une fourchette
-        // issue des bornes brutes stockees malgre le gate qualite.
         guard trip.isTrustedForDisplay else {
             return String(localized: "format.score.empty")
         }
         let currency = trip.fuelCurrency ?? .xof
-        return DrivingValueFormatter.moneyRangeText(
-            lowerMinorUnits: trip.fuelCostLowerBoundMinorUnits,
-            upperMinorUnits: trip.fuelCostUpperBoundMinorUnits,
-            currency: currency
-        ) ?? DrivingValueFormatter.moneyText(fuelMetric, currency: currency)
+        let text = DrivingValueFormatter.moneyText(fuelMetric, currency: currency)
+        return fuelMetric.value != nil ? "≈ \(text)" : text
     }
 
     private var scoreMetric: ReliableMetric<Int> {
@@ -1685,9 +1918,9 @@ private struct TripFuelEvidenceCard: View {
         )
         if let capturedAt = trip.fuelPriceCapturedAt {
             let date = capturedAt.formatted(date: .abbreviated, time: .omitted)
-            return "\(priceValue) \(currency.rawValue)/L · \(date)"
+            return "\(priceValue) \(currency.shortUnitSymbol)/L · \(date)"
         }
-        return "\(priceValue) \(currency.rawValue)/L"
+        return "\(priceValue) \(currency.shortUnitSymbol)/L"
     }
 }
 

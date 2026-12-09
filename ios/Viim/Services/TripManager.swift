@@ -35,6 +35,8 @@ final class TripManager: ObservableObject, TripFuelCostPersisting {
     @Published private(set) var todayTrips: [TripRecord] = []
     @Published private(set) var recentTrips: [TripRecord] = []
     @Published private(set) var todaySummary: DrivingSummary = .empty
+    @Published private(set) var last7DaysSummary: DrivingSummary = .empty
+    @Published private(set) var previous7DaysSummary: DrivingSummary = .empty
     @Published private(set) var last30DaysSummary: DrivingSummary = .empty
     @Published private(set) var hasPersistenceError = false
     @Published private(set) var lastPersistenceOutcome: TripPersistenceOutcome?
@@ -116,15 +118,36 @@ final class TripManager: ObservableObject, TripFuelCostPersisting {
 
     func refresh() {
         do {
+            let now = Date()
+            let calendar = Calendar.current
+            let sevenDaysAgo = calendar.date(byAdding: .day, value: -7, to: now) ?? now
+            let fourteenDaysAgo = calendar.date(byAdding: .day, value: -14, to: now) ?? now
             todayTrips = try store.fetchTrips(
-                since: Calendar.current.startOfDay(for: Date())
+                since: calendar.startOfDay(for: now)
             )
             recentTrips = try store.fetchTrips()
             todaySummary = try store.fetchTodaySummary()
+            last7DaysSummary = try store.fetchSummary(from: sevenDaysAgo, to: now)
+            previous7DaysSummary = try store.fetchSummary(from: fourteenDaysAgo, to: sevenDaysAgo)
             last30DaysSummary = try store.fetchLast30DaysSummary()
             hasPersistenceError = false
         } catch {
             hasPersistenceError = true
+        }
+    }
+
+    @discardableResult
+    func updateTripRole(_ role: TripRole, for tripID: UUID) -> Bool {
+        do {
+            let updated = try store.updateRole(role, for: tripID)
+            if updated {
+                ViimDiagnostics.log("trip.role.updated id=\(tripID.uuidString) role=\(role.rawValue)")
+                refresh()
+            }
+            return updated
+        } catch {
+            hasPersistenceError = true
+            return false
         }
     }
 
@@ -370,11 +393,26 @@ enum DrivingValueFormatter {
         return "\(moneyText(minorUnits: lowerMinorUnits, currency: currency, locale: locale))–\(moneyText(minorUnits: upperMinorUnits, currency: currency, locale: locale))"
     }
 
-    private static func moneyText(
+    static func moneyText(
         minorUnits: Int,
         currency: SupportedCurrency,
-        locale: Locale
+        locale: Locale = .current
     ) -> String {
+        if currency == .xof {
+            let formattedAmount = minorUnits.formatted(.number.grouping(.automatic).locale(Locale(identifier: "fr_BF")))
+            return "\(formattedAmount) FCFA"
+        }
+        if currency == .cad {
+            let majorUnits = Double(minorUnits) / currency.minorUnitScale
+            let formatter = NumberFormatter()
+            formatter.locale = locale
+            formatter.numberStyle = .currency
+            formatter.currencyCode = "CAD"
+            formatter.currencySymbol = "$"
+            formatter.minimumFractionDigits = 2
+            formatter.maximumFractionDigits = 2
+            return formatter.string(from: NSNumber(value: majorUnits)) ?? String(format: "%.2f $", majorUnits)
+        }
         let majorUnits = Double(minorUnits) / currency.minorUnitScale
         let formatter = NumberFormatter()
         formatter.locale = locale
@@ -410,5 +448,200 @@ enum DrivingValueFormatter {
 
     static func tripDateText(_ date: Date) -> String {
         date.formatted(.dateTime.day().month(.wide).hour().minute().locale(.current))
+    }
+}
+
+// MARK: - DrivingInsights (indicateurs & conseils dynamiques sans jargon)
+
+enum DrivingCriterionKind: Equatable {
+    case speed
+    case smoothness
+    case eco
+}
+
+struct DrivingWeeklyComparison: Equatable {
+    let tripsDelta: Int
+    let kmDelta: Int
+    let scoreDelta: Int?
+    let costDeltaMinorUnits: Int?
+    let currency: SupportedCurrency?
+}
+
+struct DrivingAdviceResult: Equatable {
+    let title: String
+    let message: String
+    let highlightedCriterion: DrivingCriterionKind?
+}
+
+enum DrivingInsights {
+    static let minimumTripsPerWeekForTrend = 3
+
+    static func litersPer100Km(summary: DrivingSummary) -> Double? {
+        guard let liters = summary.fuelLiters,
+              liters >= 0,
+              summary.fuelEligibleKm >= 1.0 else {
+            return nil
+        }
+        return (liters / summary.fuelEligibleKm) * 100.0
+    }
+
+    static func averageCostPerTripMinorUnits(summary: DrivingSummary) -> Int? {
+        guard let cost = summary.fuelCostMinorUnits,
+              summary.fuelCostEligibleTripCount > 0 else {
+            return nil
+        }
+        return Int((Double(cost) / Double(summary.fuelCostEligibleTripCount)).rounded())
+    }
+
+    static func averageCostPer100KmMinorUnits(summary: DrivingSummary) -> Int? {
+        guard let cost = summary.fuelCostMinorUnits,
+              summary.fuelCostEligibleKm >= 1.0 else {
+            return nil
+        }
+        return Int(((Double(cost) / summary.fuelCostEligibleKm) * 100.0).rounded())
+    }
+
+    static func averageSpeedKmh(summary: DrivingSummary) -> Double? {
+        guard summary.totalKm > 0, summary.totalDurationSec >= 60 else {
+            return nil
+        }
+        let hours = Double(summary.totalDurationSec) / 3_600.0
+        guard hours > 0 else { return nil }
+        return summary.totalKm / hours
+    }
+
+    static func averageDistanceKm(summary: DrivingSummary) -> Double? {
+        guard summary.tripsCount > 0 else {
+            return nil
+        }
+        return summary.totalKm / Double(summary.tripsCount)
+    }
+
+    static func nightSharePercent(summary: DrivingSummary) -> Int? {
+        guard summary.totalDurationSec > 0 else {
+            return nil
+        }
+        let ratio = min(max(Double(summary.nightDurationSec) / Double(summary.totalDurationSec), 0), 1)
+        return Int((ratio * 100.0).rounded())
+    }
+
+    static func weeklyComparison(
+        current7Days: DrivingSummary,
+        previous7Days: DrivingSummary
+    ) -> DrivingWeeklyComparison? {
+        guard current7Days.tripsCount >= minimumTripsPerWeekForTrend,
+              previous7Days.tripsCount >= minimumTripsPerWeekForTrend else {
+            return nil
+        }
+        let scoreDelta: Int? = {
+            guard let curr = current7Days.avgScore, let prev = previous7Days.avgScore else {
+                return nil
+            }
+            return curr - prev
+        }()
+        let costDelta: Int?
+        let currency: SupportedCurrency?
+        if let currCost = current7Days.fuelCostMinorUnits,
+           let prevCost = previous7Days.fuelCostMinorUnits,
+           let currCurr = current7Days.fuelCurrency,
+           currCurr == previous7Days.fuelCurrency {
+            costDelta = currCost - prevCost
+            currency = currCurr
+        } else {
+            costDelta = nil
+            currency = nil
+        }
+        return DrivingWeeklyComparison(
+            tripsDelta: current7Days.tripsCount - previous7Days.tripsCount,
+            kmDelta: Int((current7Days.totalKm - previous7Days.totalKm).rounded()),
+            scoreDelta: scoreDelta,
+            costDeltaMinorUnits: costDelta,
+            currency: currency
+        )
+    }
+
+    static func weakestCriterion(
+        speedScore: Int?,
+        smoothnessScore: Int?,
+        ecoScore: Int?
+    ) -> DrivingCriterionKind? {
+        let candidates: [(DrivingCriterionKind, Int)] = [
+            speedScore.map { (.speed, $0) },
+            smoothnessScore.map { (.smoothness, $0) },
+            ecoScore.map { (.eco, $0) }
+        ].compactMap { $0 }
+        guard let lowest = candidates.min(by: { $0.1 < $1.1 }), lowest.1 < 85 else {
+            return nil
+        }
+        return lowest.0
+    }
+
+    static func dynamicAdvice(
+        summary: DrivingSummary,
+        speedScore: Int?,
+        vehicleType: VehicleType?
+    ) -> DrivingAdviceResult {
+        let weakest = weakestCriterion(
+            speedScore: speedScore,
+            smoothnessScore: summary.avgScoreFluidite,
+            ecoScore: summary.avgScoreEco
+        )
+        let nightPct = nightSharePercent(summary: summary) ?? 0
+        let litersPer100 = litersPer100Km(summary: summary)
+        let isMoto = vehicleType == .moto || vehicleType == .velo
+
+        switch weakest {
+        case .speed:
+            return DrivingAdviceResult(
+                title: "Conseil du moment",
+                message: isMoto
+                    ? "Modérez votre allure aux carrefours pour garder plus de marge."
+                    : "Lissez votre vitesse sur les grands axes pour gagner en sérénité.",
+                highlightedCriterion: .speed
+            )
+        case .smoothness:
+            return DrivingAdviceResult(
+                title: "Conseil du moment",
+                message: isMoto
+                    ? "Anticipez les arrêts et freinez plus tôt en douceur."
+                    : "Relâchez l'accélérateur tôt avant les feux pour éviter les à-coups.",
+                highlightedCriterion: .smoothness
+            )
+        case .eco:
+            return DrivingAdviceResult(
+                title: "Conseil du moment",
+                message: "Accélérez progressivement au démarrage pour économiser du carburant.",
+                highlightedCriterion: .eco
+            )
+        case nil:
+            if nightPct >= 30 {
+                return DrivingAdviceResult(
+                    title: "Trajets de nuit fréquents",
+                    message: isMoto
+                        ? "Vérifiez vos feux et portez des bandes visibles entre 19 h et 6 h."
+                        : "Gardez vos distances entre 19 h et 6 h face aux deux-roues peu éclairés.",
+                    highlightedCriterion: nil
+                )
+            }
+            if let litersPer100, (isMoto && litersPer100 >= 4.0) || (!isMoto && litersPer100 >= 10.5) {
+                return DrivingAdviceResult(
+                    title: "Budget carburant",
+                    message: "Vérifiez la pression des pneus pour réduire votre consommation.",
+                    highlightedCriterion: nil
+                )
+            }
+            if summary.tripsCount == 0 {
+                return DrivingAdviceResult(
+                    title: "Prêt pour vos trajets",
+                    message: "Roulez normalement : vos chiffres et conseils apparaissent dès les premiers trajets.",
+                    highlightedCriterion: nil
+                )
+            }
+            return DrivingAdviceResult(
+                title: "Belle régularité",
+                message: "Gardez cette allure régulière et continuez à anticiper aux intersections.",
+                highlightedCriterion: nil
+            )
+        }
     }
 }

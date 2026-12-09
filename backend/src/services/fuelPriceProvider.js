@@ -1,4 +1,6 @@
 const ONTARIO_SOURCE_URL = new URL("https://www.ontario.ca/v1/files/fuel-prices/fueltypesall.csv");
+const SONABHY_SOURCE_URL = "https://www.sonabhy.bf";
+const SONABHY_OBSERVED_AT = "2026-08-10T00:00:00.000Z";
 const ALLOWED_SOURCE_HOSTS = new Set([
   "ontario.ca",
   "www.ontario.ca",
@@ -29,7 +31,28 @@ export async function getPublicFuelPrice({
   now = new Date()
 }) {
   const country = countryCode.trim().toUpperCase();
-  const region = regionCode.trim().toUpperCase();
+  const region = (regionCode ?? "").trim().toUpperCase();
+
+  if (country === "BF") {
+    const tariff = selectBurkinaTariff(locality, fuelType);
+    if (!tariff) {
+      throw new FuelPriceProviderError("fuel_price_unavailable", 404);
+    }
+
+    return {
+      pricePerLiter: tariff.pricePerLiter,
+      currency: "XOF",
+      observedAt: SONABHY_OBSERVED_AT,
+      retrievedAt: now.toISOString(),
+      locality: tariff.locality,
+      regionCode: region || "BF",
+      countryCode: "BF",
+      fuelType,
+      source: "sonabhy_burkina_regulated_tariff",
+      sourceUrl: SONABHY_SOURCE_URL,
+      scope: tariff.scope
+    };
+  }
 
   // Seul un jeu de donnees gouvernemental, date et exploitable est active.
   // Les autres pays restent explicitement indisponibles plutot que de recevoir
@@ -173,6 +196,41 @@ async function readBoundedText(response) {
     throw new FuelPriceProviderError("fuel_price_provider_unavailable", 502);
   }
   return Buffer.concat(chunks, totalBytes).toString("utf8");
+}
+
+function selectBurkinaTariff(locality, fuelType) {
+  const trimmedLocality = (locality ?? "").trim();
+  const normalized = normalize(trimmedLocality);
+  const isBobo = normalized.includes("bobo");
+  const isOuaga = normalized.includes("ouaga");
+
+  let pricePerLiter = null;
+  switch (fuelType) {
+    case "gasoline":
+    case "gasolineHybrid":
+      pricePerLiter = isBobo ? 845 : 850;
+      break;
+    case "diesel":
+    case "dieselHybrid":
+      pricePerLiter = isBobo ? 745 : 750;
+      break;
+    default:
+      return null;
+  }
+
+  if (isBobo) {
+    return {
+      pricePerLiter,
+      locality: "Bobo-Dioulasso",
+      scope: "regional_regulated"
+    };
+  }
+
+  return {
+    pricePerLiter,
+    locality: trimmedLocality || "Ouagadougou (réf. SONABHY)",
+    scope: isOuaga ? "regional_regulated" : "reference_regulated"
+  };
 }
 
 function normalizedProviderFuelType(fuelType) {

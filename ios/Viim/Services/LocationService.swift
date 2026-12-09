@@ -12,6 +12,7 @@ protocol LocationManaging: AnyObject {
     var activityType: CLActivityType { get set }
     var desiredAccuracy: CLLocationAccuracy { get set }
     var distanceFilter: CLLocationDistance { get set }
+    var monitoredRegions: Set<CLRegion> { get }
 
     func requestWhenInUseAuthorization()
     func requestAlwaysAuthorization()
@@ -22,6 +23,11 @@ protocol LocationManaging: AnyObject {
     func stopMonitoringSignificantLocationChanges()
     func startMonitoring(for region: CLRegion)
     func stopMonitoring(for region: CLRegion)
+}
+
+enum LocationTrackingMode: String, CaseIterable, Codable {
+    case automaticBackground
+    case foregroundOnly
 }
 
 extension CLLocationManager: LocationManaging {}
@@ -266,16 +272,18 @@ final class LocationService: NSObject, ObservableObject {
         // retard qui a ampute le debut du trajet du 18 juillet au soir.
         static let departureRegionRadiusMeters: CLLocationDistance = 150
         static let departureRegionIdentifier = "viim.departure"
+        static let trackingModeDefaultsKey = "viim.tracking.mode"
     }
 
     private let manager: LocationManaging
-    private let backgroundActivitySessionFactory: () -> Any?
+    private let userDefaults: UserDefaults
     private let alwaysServiceSessionFactory: () -> Any?
     private let carburantFeatureFlags: CarburantFeatureFlags
     private let backgroundRefreshStatusProvider: () -> BackgroundRefreshAvailability
     private var shouldMonitorAfterAuthorization = false
     private var shouldRequestCurrentLocationAfterAuthorization = false
     private var batterySavingMode = false
+    private var isAppInBackground = false
     private var vehicleType: VehicleType = .moto
     private var aboveStartSpeedSince: Date?
     private var belowStopSpeedSince: Date?
@@ -292,28 +300,18 @@ final class LocationService: NSObject, ObservableObject {
     private var idleStopWorkItem: DispatchWorkItem?
     private var speedStaleWorkItem: DispatchWorkItem?
     private var lastPublishedSpeedAt: Date?
-    // CLBackgroundActivitySession (iOS 17+), stocke en Any pour la cible iOS 16.
-    // La session doit etre ouverte au premier plan puis conservee pendant les
-    // reveils passifs. Apple autorise seulement la reprise d'une session deja
-    // existante depuis l'arriere-plan. La recreer apres le reveil significatif
-    // laisse les points a la cadence passive (~5 min) et fait expirer l'armement.
-    // Consequence (trajets tronques du 18 juillet) : en Always, la session doit
-    // rester active meme pendant l'idle — elle doit exister au moment ou iOS
-    // termine le processus pour que sa recreation immediate au relancement
-    // retablisse la cadence GPS continue. Ne l'invalider que si le suivi
-    // automatique est desactive ou l'autorisation perdue.
-    private var backgroundActivitySession: Any?
     private var departureRegion: CLCircularRegion?
     private var departureRegionMonitoringConfirmed = false
     // Depuis iOS 18, Apple demande de conserver cette session explicite pour
     // exploiter l'autorisation Always et de la recreer immediatement lors
-    // d'une relance en arriere-plan. Contrairement a
-    // CLBackgroundActivitySession, elle n'affiche pas la pastille bleue.
+    // d'une relance en arriere-plan, sans jamais ouvrir de
+    // CLBackgroundActivitySession qui force la pastille bleue de navigation.
     private var alwaysServiceSession: Any?
     private var serviceDiagnosticsTask: Task<Void, Never>?
     private let activeTripJournal: ActiveTripJournal?
     private let collectionHealthJournal: (any CollectionHealthJournaling)?
 
+    @Published private(set) var trackingMode: LocationTrackingMode = .automaticBackground
     @Published private(set) var authorizationState: LocationAuthorizationState = .notDetermined
     @Published private(set) var isMonitoring = false
     @Published private(set) var isPassiveWakeupMonitoring = false
@@ -326,8 +324,8 @@ final class LocationService: NSObject, ObservableObject {
     @Published private(set) var routeSamples: [LocationSample] = []
     @Published private(set) var collectionReadiness: LocationCollectionReadiness = .permissionNotDetermined
 
-    var hasBackgroundActivitySession: Bool {
-        backgroundActivitySession != nil
+    var canTrackInBackground: Bool {
+        trackingMode == .automaticBackground && authorizationState == .authorizedAlways
     }
 
     var hasAlwaysServiceSession: Bool {
@@ -338,15 +336,10 @@ final class LocationService: NSObject, ObservableObject {
         activeTripJournal: ActiveTripJournal? = nil,
         collectionHealthJournal: (any CollectionHealthJournaling)? = nil,
         manager: LocationManaging = CLLocationManager(),
+        userDefaults: UserDefaults = .standard,
         carburantFeatureFlags: CarburantFeatureFlags = .resolved(),
         backgroundRefreshStatusProvider: @escaping () -> BackgroundRefreshAvailability = {
             BackgroundRefreshAvailability.current
-        },
-        backgroundActivitySessionFactory: @escaping () -> Any? = {
-            if #available(iOS 17.0, *) {
-                return CLBackgroundActivitySession()
-            }
-            return nil
         },
         alwaysServiceSessionFactory: @escaping () -> Any? = {
             if #available(iOS 18.0, *) {
@@ -358,10 +351,14 @@ final class LocationService: NSObject, ObservableObject {
         self.activeTripJournal = activeTripJournal
         self.collectionHealthJournal = collectionHealthJournal
         self.manager = manager
+        self.userDefaults = userDefaults
         self.carburantFeatureFlags = carburantFeatureFlags
         self.backgroundRefreshStatusProvider = backgroundRefreshStatusProvider
-        self.backgroundActivitySessionFactory = backgroundActivitySessionFactory
         self.alwaysServiceSessionFactory = alwaysServiceSessionFactory
+        if let rawMode = userDefaults.string(forKey: Constants.trackingModeDefaultsKey),
+           let storedMode = LocationTrackingMode(rawValue: rawMode) {
+            self.trackingMode = storedMode
+        }
         super.init()
         manager.delegate = self
         authorizationState = LocationAuthorizationState(status: manager.authorizationStatus)
@@ -381,6 +378,38 @@ final class LocationService: NSObject, ObservableObject {
     func setBatterySavingMode(_ isEnabled: Bool) {
         batterySavingMode = isEnabled
         configureManager()
+    }
+
+    func setTrackingMode(_ mode: LocationTrackingMode) {
+        guard trackingMode != mode else { return }
+        trackingMode = mode
+        userDefaults.set(mode.rawValue, forKey: Constants.trackingModeDefaultsKey)
+        configureManager()
+        ViimDiagnostics.log("location.trackingMode.changed mode=\(mode.rawValue)")
+
+        if mode == .foregroundOnly {
+            stopPassiveWakeupMonitoring()
+            stopDepartureRegionMonitoring()
+            endAlwaysServiceSession()
+            if isAppInBackground {
+                stopMonitoring(keepPassiveWakeups: false)
+            }
+        } else {
+            beginAlwaysServiceSessionIfNeeded()
+            startPassiveWakeupMonitoringIfAllowed()
+            if !isMonitoring {
+                startDepartureRegionMonitoringIfAllowed()
+            }
+        }
+        refreshCollectionReadiness(context: "trackingModeChanged")
+    }
+
+    func handleScenePhaseChanged(isBackground: Bool) {
+        isAppInBackground = isBackground
+        if isBackground, !canTrackInBackground {
+            ViimDiagnostics.log("location.background.stop reason=foregroundOnlyOrWhenInUse")
+            stopMonitoring(keepPassiveWakeups: false)
+        }
     }
 
     func requestAuthorization() {
@@ -417,13 +446,19 @@ final class LocationService: NSObject, ObservableObject {
     }
 
     func prepareForForegroundUse() {
+        isAppInBackground = false
         finishInactiveActiveTripIfNeeded()
         shouldMonitorAfterAuthorization = false
         configureManager()
         requestAuthorization()
-        beginAlwaysServiceSessionIfNeeded()
-        beginBackgroundActivitySessionForIdleIfNeeded()
-        startPassiveWakeupMonitoringIfAllowed()
+        if canTrackInBackground {
+            beginAlwaysServiceSessionIfNeeded()
+            startPassiveWakeupMonitoringIfAllowed()
+        } else {
+            endAlwaysServiceSession()
+            stopPassiveWakeupMonitoring()
+            stopDepartureRegionMonitoring()
+        }
         resumeContinuousUpdatesIfNeeded(context: "foreground")
         refreshCollectionReadiness(context: "foreground")
     }
@@ -432,6 +467,7 @@ final class LocationService: NSObject, ObservableObject {
     /// trajet en cours. Le booleen local ne prouve pas que le GPS livre encore.
     private func resumeContinuousUpdatesIfNeeded(context: String) {
         guard isMonitoring, authorizationState.canTrackLocation else { return }
+        if isAppInBackground && !canTrackInBackground { return }
         configureManager()
         manager.startUpdatingLocation()
         ViimDiagnostics.log("location.continuous.reassert context=\(context)")
@@ -440,27 +476,29 @@ final class LocationService: NSObject, ObservableObject {
     /// Restaure les attentes de collecte sans dependre de la creation d'une
     /// vue. Cette methode est appelee au lancement, y compris lorsque Core
     /// Location relance Viim en arriere-plan apres une terminaison systeme.
-    /// La session Always et la session d'activite doivent etre recreees ICI,
-    /// avant le premier callback de localisation. Aucun flag experimental ne
-    /// peut affaiblir ce chemin de fiabilite.
     func restoreAutomaticTrackingSession() {
         configureManager()
-        beginAlwaysServiceSessionIfNeeded()
-        beginBackgroundActivitySessionForIdleIfNeeded()
-        startPassiveWakeupMonitoringIfAllowed()
-        ViimDiagnostics.log("location.automaticSession.restored state=\(authorizationState)")
+        if canTrackInBackground {
+            beginAlwaysServiceSessionIfNeeded()
+            startPassiveWakeupMonitoringIfAllowed()
+        } else {
+            endAlwaysServiceSession()
+            stopPassiveWakeupMonitoring()
+            stopDepartureRegionMonitoring()
+        }
+        ViimDiagnostics.log("location.automaticSession.restored state=\(authorizationState) mode=\(trackingMode.rawValue)")
         refreshCollectionReadiness(context: "restore")
     }
 
     /// Une seule ligne, a chaque lancement, qui dit sans ambiguite si Viim
-    /// PEUT capturer un trajet quand l'app n'est pas au premier plan. C'est
-    /// l'absence de cette ligne qui a rendu l'incident 2026-09-02 invisible :
-    /// il a fallu extraire le conteneur du telephone pour voir
-    /// `authorizedWhenInUse`.
+    /// PEUT capturer un trajet quand l'app n'est pas au premier plan.
     func refreshCollectionReadiness(context: String = "refresh") {
         let backgroundRefresh = backgroundRefreshStatusProvider()
+        let effectiveAuthorization: LocationAuthorizationState = (
+            trackingMode == .foregroundOnly && authorizationState == .authorizedAlways
+        ) ? .authorizedWhenInUse : authorizationState
         let next = LocationCollectionReadiness.evaluate(
-            authorization: authorizationState,
+            authorization: effectiveAuthorization,
             hasFullAccuracy: manager.accuracyAuthorization == .fullAccuracy,
             backgroundRefresh: backgroundRefresh,
             passiveWakeupRequested: isPassiveWakeupMonitoring
@@ -475,12 +513,12 @@ final class LocationService: NSObject, ObservableObject {
         }
         ViimDiagnostics.log(
             "location.readiness context=\(context) auth=\(authorizationState) "
+            + "mode=\(trackingMode.rawValue) "
             + "state=\(next.rawValue) "
             + "precise=\(manager.accuracyAuthorization == .fullAccuracy) "
             + "backgroundRefresh=\(backgroundRefresh.rawValue) "
             + "passiveWakeupRequested=\(isPassiveWakeupMonitoring) "
             + "departureRegionConfirmed=\(departureRegionMonitoringConfirmed) "
-            + "backgroundSession=\(backgroundActivitySession != nil) "
             + "alwaysServiceSession=\(alwaysServiceSession != nil) "
             + "continuousMonitoring=\(isMonitoring) "
             + "gpsSessionSplit=\(carburantFeatureFlags.gpsSessionSplit)"
@@ -488,6 +526,10 @@ final class LocationService: NSObject, ObservableObject {
     }
 
     func startMonitoring() {
+        guard !isAppInBackground || canTrackInBackground else {
+            ViimDiagnostics.log("location.start.blocked reason=backgroundWithoutAlways")
+            return
+        }
         shouldMonitorAfterAuthorization = true
 
         guard authorizationState.canTrackLocation else {
@@ -502,21 +544,15 @@ final class LocationService: NSObject, ObservableObject {
         }
 
         configureManager()
-        // Ouvrir d'abord le service Always : quand il couvre l'arriere-plan,
-        // la session d'activite (et sa pastille bleue) n'est jamais creee.
-        beginAlwaysServiceSessionIfNeeded()
-        beginBackgroundActivitySessionIfNeeded()
+        if canTrackInBackground {
+            beginAlwaysServiceSessionIfNeeded()
+        }
         stopDepartureRegionMonitoring()
-        // Conserver le service de changements significatifs pendant la
-        // collecte standard. Les logs terrain du 14 juillet prouvent que les
-        // demarrages declenches par CoreMotion peuvent etre suspendus avant le
-        // premier callback GPS. Ce service est alors le seul mecanisme iOS qui
-        // relance l'app et evite qu'un trajet disparaisse sans aucun sample.
         manager.startUpdatingLocation()
         isMonitoring = true
         monitoringStartedAt = Date()
         scheduleIdleMonitoringFailsafe()
-        ViimDiagnostics.log("location.start active authorization=\(authorizationState)")
+        ViimDiagnostics.log("location.start active authorization=\(authorizationState) mode=\(trackingMode.rawValue)")
     }
 
     func stopMonitoring(keepPassiveWakeups: Bool = true) {
@@ -534,26 +570,13 @@ final class LocationService: NSObject, ObservableObject {
             resetDetectionState()
         }
 
-        if keepPassiveWakeups {
+        if keepPassiveWakeups && canTrackInBackground {
             startPassiveWakeupMonitoringIfAllowed()
             startDepartureRegionMonitoringIfAllowed()
-            // Les appels SLC/geofence confirment une demande a Core Location,
-            // pas une future relance reussie. Ils ne constituent donc jamais
-            // une preuve suffisante pour demonter la session d'activite en
-            // autorisation Always.
-            if Self.shouldEndIdleBackgroundActivitySession(
-                authorization: authorizationState
-            ) || alwaysServiceSessionCoversBackground {
-                endBackgroundActivitySession()
-            } else {
-                beginBackgroundActivitySessionForIdleIfNeeded()
-                ViimDiagnostics.log("location.backgroundSession.retain reason=alwaysReliabilityPolicy")
-            }
         } else {
             stopPassiveWakeupMonitoring()
             stopDepartureRegionMonitoring()
             endAlwaysServiceSession()
-            endBackgroundActivitySession()
         }
     }
 
@@ -567,11 +590,13 @@ final class LocationService: NSObject, ObservableObject {
         guard Self.shouldPersistTripAfterStationaryMotion(distanceMeters: activeTrip.distanceMeters, duration: duration) else {
             ViimDiagnostics.log("trip.finish.motionStop shortClosed distanceMeters=\(Int(activeTrip.distanceMeters)) durationSec=\(Int(duration))")
             endTrip(endedAt: endedAt)
+            stopMonitoring(keepPassiveWakeups: canTrackInBackground)
             return
         }
 
         ViimDiagnostics.log("trip.finish.motionStop distanceMeters=\(Int(activeTrip.distanceMeters)) durationSec=\(Int(duration))")
         endTrip(endedAt: endedAt)
+        stopMonitoring(keepPassiveWakeups: canTrackInBackground)
     }
 
     static func shouldPersistTripAfterStationaryMotion(
@@ -683,74 +708,20 @@ final class LocationService: NSObject, ObservableObject {
     }
 
     private func configureManager() {
-        // L'arriere-plan sans indicateur visible exige l'autorisation Always.
-        // En When In Use, Viim suit uniquement tant que l'app est utilisee.
-        manager.allowsBackgroundLocationUpdates = authorizationState == .authorizedAlways
+        // L'arriere-plan silencieux exige le mode automatique + l'autorisation Always.
+        // En mode app ouverte ou When In Use, Viim suit uniquement app au premier plan.
+        manager.allowsBackgroundLocationUpdates = canTrackInBackground
         manager.pausesLocationUpdatesAutomatically = false
         manager.showsBackgroundLocationIndicator = false
-        manager.activityType = vehicleType == .velo ? .fitness : .automotiveNavigation
+        manager.activityType = vehicleType == .velo ? .fitness : .otherNavigation
         manager.desiredAccuracy = batterySavingMode ? Constants.economyAccuracyMeters : Constants.normalAccuracyMeters
         manager.distanceFilter = batterySavingMode ? Constants.economyDistanceFilterMeters : Constants.normalDistanceFilterMeters
-    }
-
-    /// Sous autorisation Always avec une `CLServiceSession(.always)` active
-    /// (iOS 18+), la session d'activite en arriere-plan est redondante : le
-    /// suivi de fond passe par le service Always, `startMonitoringSignificant…`
-    /// et la surveillance de region, sans afficher la pastille bleue que
-    /// `CLBackgroundActivitySession` impose. On evite donc de l'ouvrir. Sur
-    /// iOS 17 (pas de `CLServiceSession`) et en When In Use, elle reste requise.
-    private var alwaysServiceSessionCoversBackground: Bool {
-        authorizationState == .authorizedAlways && alwaysServiceSession != nil
-    }
-
-    /// `requiringAlways` reserve la creation aux autorisations Always : au
-    /// lancement et pendant l'idle, un utilisateur When In Use ne doit pas
-    /// porter l'indicateur de localisation en permanence.
-    private func beginBackgroundActivitySessionIfNeeded(requiringAlways: Bool = false) {
-        guard #available(iOS 17.0, *) else {
-            return
-        }
-        if alwaysServiceSessionCoversBackground {
-            return
-        }
-        if requiringAlways, authorizationState != .authorizedAlways {
-            return
-        }
-        guard backgroundActivitySession == nil,
-              authorizationState.canTrackLocation else {
-            return
-        }
-
-        backgroundActivitySession = backgroundActivitySessionFactory()
-        if backgroundActivitySession != nil {
-            ViimDiagnostics.log("location.backgroundSession.start authorization=\(authorizationState)")
-        }
-    }
-
-    private var shouldRetainBackgroundActivitySessionWhileIdle: Bool {
-        authorizationState == .authorizedAlways
-    }
-
-    /// Sous Always, la session reste ouverte tant qu'aucune validation terrain
-    /// ne prouve qu'un mecanisme moins conservateur offre la meme continuite.
-    /// Un simple appel `startMonitoring…` ne garantit pas un futur reveil.
-    static func shouldEndIdleBackgroundActivitySession(
-        authorization: LocationAuthorizationState
-    ) -> Bool {
-        authorization != .authorizedAlways
-    }
-
-    private func beginBackgroundActivitySessionForIdleIfNeeded() {
-        guard shouldRetainBackgroundActivitySessionWhileIdle else {
-            return
-        }
-        beginBackgroundActivitySessionIfNeeded(requiringAlways: true)
     }
 
     private func beginAlwaysServiceSessionIfNeeded() {
         guard #available(iOS 18.0, *),
               alwaysServiceSession == nil,
-              authorizationState == .authorizedAlways else {
+              canTrackInBackground else {
             return
         }
 
@@ -773,11 +744,6 @@ final class LocationService: NSObject, ObservableObject {
         }
         if alwaysServiceSession != nil {
             ViimDiagnostics.log("location.alwaysServiceSession.start")
-            // Le service Always couvre desormais l'arriere-plan sans pastille :
-            // fermer la session d'activite si elle etait ouverte.
-            if alwaysServiceSessionCoversBackground {
-                endBackgroundActivitySession()
-            }
         }
     }
 
@@ -794,18 +760,6 @@ final class LocationService: NSObject, ObservableObject {
         }
         alwaysServiceSession = nil
         ViimDiagnostics.log("location.alwaysServiceSession.end")
-    }
-
-    private func endBackgroundActivitySession() {
-        guard #available(iOS 17.0, *),
-              let session = backgroundActivitySession as? CLBackgroundActivitySession else {
-            backgroundActivitySession = nil
-            return
-        }
-
-        session.invalidate()
-        backgroundActivitySession = nil
-        ViimDiagnostics.log("location.backgroundSession.end")
     }
 
     /// Vrai si un point recu (meme trop imprecis pour la route) prouve un
@@ -933,10 +887,10 @@ final class LocationService: NSObject, ObservableObject {
     }
 
     private func startPassiveWakeupMonitoringIfAllowed() {
-        guard authorizationState == .authorizedAlways else {
+        guard canTrackInBackground else {
             if isPassiveWakeupMonitoring {
                 manager.stopMonitoringSignificantLocationChanges()
-                ViimDiagnostics.log("location.passiveWakeups.stop reason=authorization")
+                ViimDiagnostics.log("location.passiveWakeups.stop reason=modeOrAuthorization")
             }
             isPassiveWakeupMonitoring = false
             refreshCollectionReadiness(context: "passiveWakeupUnavailable")
@@ -969,7 +923,7 @@ final class LocationService: NSObject, ObservableObject {
     /// les premieres centaines de metres du prochain trajet, bien avant le
     /// changement significatif de cellule.
     private func startDepartureRegionMonitoringIfAllowed() {
-        guard authorizationState == .authorizedAlways,
+        guard canTrackInBackground,
               let center = (lastReceivedLocation ?? lastAcceptedLocation)?.coordinate else {
             return
         }
@@ -989,11 +943,21 @@ final class LocationService: NSObject, ObservableObject {
     }
 
     private func stopDepartureRegionMonitoring() {
-        guard let departureRegion else {
+        var regionsToStop: [CLRegion] = []
+        if let departureRegion {
+            regionsToStop.append(departureRegion)
+        }
+        for region in manager.monitoredRegions where region.identifier == Constants.departureRegionIdentifier {
+            if !regionsToStop.contains(where: { $0.identifier == region.identifier }) {
+                regionsToStop.append(region)
+            }
+        }
+        guard !regionsToStop.isEmpty else {
             return
         }
-
-        manager.stopMonitoring(for: departureRegion)
+        for region in regionsToStop {
+            manager.stopMonitoring(for: region)
+        }
         self.departureRegion = nil
         departureRegionMonitoringConfirmed = false
         ViimDiagnostics.log("location.departureRegion.stop")
@@ -1513,15 +1477,14 @@ extension LocationService: CLLocationManagerDelegate {
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         authorizationState = LocationAuthorizationState(status: self.manager.authorizationStatus)
         configureManager()
-        ViimDiagnostics.log("location.authorization state=\(authorizationState)")
-        if authorizationState == .authorizedAlways {
+        ViimDiagnostics.log("location.authorization state=\(authorizationState) mode=\(trackingMode.rawValue)")
+        if canTrackInBackground {
             beginAlwaysServiceSessionIfNeeded()
-            beginBackgroundActivitySessionForIdleIfNeeded()
         } else {
             endAlwaysServiceSession()
             stopDepartureRegionMonitoring()
-            if !isMonitoring {
-                endBackgroundActivitySession()
+            if isAppInBackground && isMonitoring {
+                stopMonitoring(keepPassiveWakeups: false)
             }
         }
         if authorizationState == .denied || authorizationState == .restricted {
@@ -1535,13 +1498,18 @@ extension LocationService: CLLocationManagerDelegate {
             requestCurrentLocation()
         }
 
-        if shouldMonitorAfterAuthorization, authorizationState.canTrackLocation {
+        if shouldMonitorAfterAuthorization, authorizationState.canTrackLocation, !isAppInBackground || canTrackInBackground {
             startMonitoring()
         }
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         let receivedAt = Date()
+        if isAppInBackground && !canTrackInBackground {
+            ViimDiagnostics.log("location.background.ignored reason=foregroundOnlyOrWhenInUse")
+            stopMonitoring(keepPassiveWakeups: false)
+            return
+        }
         if let previous = lastLocationBatchReceivedAt,
            receivedAt.timeIntervalSince(previous) > 30 {
             ViimDiagnostics.log(
@@ -1550,7 +1518,7 @@ extension LocationService: CLLocationManagerDelegate {
         }
         lastLocationBatchReceivedAt = receivedAt
         let wasPassiveWakeup = !isMonitoring &&
-            authorizationState == .authorizedAlways &&
+            canTrackInBackground &&
             UIApplication.shared.applicationState != .active
         let isAutomaticCollection = isMonitoring || wasPassiveWakeup
         if isAutomaticCollection {
@@ -1572,7 +1540,7 @@ extension LocationService: CLLocationManagerDelegate {
         locations.forEach(registerMovementEvidence)
         logDiagnosticsHeartbeatIfNeeded(locations: locations)
 
-        if !isMonitoring, authorizationState == .authorizedAlways {
+        if !isMonitoring, canTrackInBackground {
             if shouldPromotePassiveWakeupToContinuousMonitoring(locations) {
                 ViimDiagnostics.log("location.passiveWakeup.promote count=\(locations.count)")
                 startMonitoring()
@@ -1602,7 +1570,7 @@ extension LocationService: CLLocationManagerDelegate {
         if UIApplication.shared.applicationState != .active {
             recordCollectionHealth(.passiveWakeupReceived)
         }
-        guard authorizationState == .authorizedAlways, !isMonitoring else {
+        guard canTrackInBackground, !isMonitoring else {
             return
         }
         startMonitoring()
@@ -1646,13 +1614,12 @@ extension LocationService: CLLocationManagerDelegate {
             isMonitoring = false
             monitoringStartedAt = nil
 
-            if authorizationState != .authorizedAlways {
+            if !canTrackInBackground {
                 if isPassiveWakeupMonitoring {
                     self.manager.stopMonitoringSignificantLocationChanges()
                 }
                 isPassiveWakeupMonitoring = false
                 stopDepartureRegionMonitoring()
-                endBackgroundActivitySession()
                 endAlwaysServiceSession()
             }
 
@@ -1678,7 +1645,7 @@ extension LocationService: CLLocationManagerDelegate {
             + "speedValid=\(newest.speed >= 0) "
             + "continuousMonitoring=\(isMonitoring) "
             + "passiveWakeupRequested=\(isPassiveWakeupMonitoring) "
-            + "backgroundSession=\(backgroundActivitySession != nil)"
+            + "mode=\(trackingMode.rawValue)"
         )
     }
 }

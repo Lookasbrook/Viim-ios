@@ -21,6 +21,8 @@ final class BurkinaPhoneNumberTests: XCTestCase {
         XCTAssertEqual(BurkinaPhoneNumber.normalize("+1 514 123 4567"), "+15141234567")
         XCTAssertEqual(BurkinaPhoneNumber.normalize("+33 6 12 34 56 78"), "+33612345678")
         XCTAssertEqual(BurkinaPhoneNumber.normalize("001 514 123 4567"), "+15141234567")
+        XCTAssertEqual(BurkinaPhoneNumber.normalize("418 555 0199"), "+14185550199")
+        XCTAssertEqual(BurkinaPhoneNumber.normalize("1 (514) 555-0199"), "+15145550199")
     }
 
     func testRejectsIncompleteBurkinaPhoneNumber() {
@@ -83,7 +85,11 @@ final class BackendAPIClientTests: XCTestCase {
         var body: [String: Any] = [:]
         let client = makeClient { request in
             body = try JSONSerialization.jsonObject(with: self.requestBodyData(request)) as? [String: Any] ?? [:]
-            return self.httpResponse(for: request, statusCode: 202, body: "{}")
+            return self.httpResponse(
+                for: request,
+                statusCode: 202,
+                body: #"{"status":"sent","alertId":"80818abe-f447-491c-8d7f-def222741dea","providerMessageId":"wamid.test"}"#
+            )
         }
         try await client.sendAlertTest(contact: EmergencyContact(name: "Contact", phoneNumber: "+22670000000"), driverName: "Guy", contactsConsent: true)
         XCTAssertEqual(body["contactsConsent"] as? Bool, true)
@@ -150,6 +156,62 @@ final class BackendAPIClientTests: XCTestCase {
         }
     }
 
+    func testAlertTestAndLocationShareValidateConsentAndProviderMessageId() async throws {
+        let testClient = makeClient { request in
+            XCTAssertEqual(request.url?.absoluteString, "https://api.burktech-ia.com/v1/alerts/test")
+            let bodyData = try XCTUnwrap(Self.requestBodyData(request))
+            let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: bodyData) as? [String: Any])
+            XCTAssertEqual(json["contactsConsent"] as? Bool, true)
+            return self.httpResponse(
+                for: request,
+                statusCode: 200,
+                body: #"{"status":"sent","alertId":"80818abe-f447-491c-8d7f-def222741dea","providerMessageId":"wamid.test123"}"#
+            )
+        }
+        try await testClient.sendAlertTest(
+            contact: EmergencyContact(name: "Test", phoneNumber: "+14185550100"),
+            driverName: "Guy",
+            contactsConsent: true
+        )
+
+        let missingIdClient = makeClient { request in
+            self.httpResponse(
+                for: request,
+                statusCode: 200,
+                body: #"{"status":"sent","alertId":"80818abe-f447-491c-8d7f-def222741dea"}"#
+            )
+        }
+        do {
+            try await missingIdClient.shareLocation(
+                contact: EmergencyContact(name: "Test", phoneNumber: "+14185550100"),
+                driverName: "Guy",
+                location: CLLocation(latitude: 46.7605, longitude: -71.2980),
+                contactsConsent: true
+            )
+            XCTFail("Expected BackendAPIError.invalidResponse without providerMessageId")
+        } catch let error as BackendAPIError {
+            XCTAssertEqual(error, .invalidResponse)
+        }
+    }
+
+    private static func requestBodyData(_ request: URLRequest) -> Data? {
+        if let body = request.httpBody {
+            return body
+        }
+        guard let stream = request.httpBodyStream else { return nil }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 4096)
+        defer { buffer.deallocate() }
+        while stream.hasBytesAvailable {
+            let read = stream.read(buffer, maxLength: 4096)
+            if read <= 0 { break }
+            data.append(buffer, count: read)
+        }
+        return data
+    }
+
     func testOfficialFuelPriceUsesOnlyCoarseLocalityAndDecodesEvidence() async throws {
         let client = makeClient { request in
             let components = try XCTUnwrap(URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false))
@@ -194,9 +256,9 @@ final class BackendAPIClientTests: XCTestCase {
 
         do {
             _ = try await client.fetchOfficialFuelPrice(
-                countryCode: "BF",
-                regionCode: "KADIOGO",
-                locality: "Ouagadougou",
+                countryCode: "FR",
+                regionCode: "IDF",
+                locality: "Paris",
                 fuelType: .gasoline
             )
             XCTFail("Expected BackendAPIError.apiStatus")
@@ -227,7 +289,7 @@ final class BackendAPIClientTests: XCTestCase {
         }
     }
 
-    func testOfficialFuelPriceLookupRouteIsExplicitlyLimitedToQualifiedCanadianSources() {
+    func testOfficialFuelPriceLookupRouteSupportsQualifiedCanadianAndBurkinaSources() {
         XCTAssertEqual(
             OfficialFuelPriceLookupRoute.resolve(countryCode: " ca ", regionCode: "Ontario"),
             .ontarioDirect
@@ -238,7 +300,7 @@ final class BackendAPIClientTests: XCTestCase {
         )
         XCTAssertEqual(
             OfficialFuelPriceLookupRoute.resolve(countryCode: "BF", regionCode: "Kadiogo"),
-            .unavailable
+            .burkinaRegulatedDirect
         )
         XCTAssertEqual(
             OfficialFuelPriceLookupRoute.resolve(countryCode: "US", regionCode: "CA"),
@@ -246,7 +308,7 @@ final class BackendAPIClientTests: XCTestCase {
         )
     }
 
-    func testOfficialFuelPriceCoordinatorRejectsBurkinaWithoutCallingAProvider() async throws {
+    func testOfficialFuelPriceCoordinatorRejectsUnsupportedCountryWithoutCallingProviders() async throws {
         let ontario = OfficialFuelPriceFetcherSpy(result: .success(makeOfficialFuelPriceQuote()))
         let statisticsCanada = OfficialFuelPriceFetcherSpy(result: .success(makeOfficialFuelPriceQuote()))
         let coordinator = OfficialFuelPriceLookupCoordinator(
@@ -256,9 +318,9 @@ final class BackendAPIClientTests: XCTestCase {
 
         do {
             _ = try await coordinator.fetchCurrentPrice(
-                countryCode: "BF",
-                regionCode: "Kadiogo",
-                locality: "Ouagadougou",
+                countryCode: "FR",
+                regionCode: "IDF",
+                locality: "Paris",
                 fuelType: .gasoline
             )
             XCTFail("Expected BackendAPIError.apiStatus")

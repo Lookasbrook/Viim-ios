@@ -106,7 +106,7 @@ final class TripRecorderTests: XCTestCase {
         XCTAssertEqual(manager.todayTrips.map(\.id), [tripId])
     }
 
-    func testRecoverStaleActiveTripQuarantinesItAndPreservesRawSamples() throws {
+    func testRecoverStaleReliableActiveTripPersistsInsteadOfBeingDiscarded() throws {
         let persistenceController = PersistenceController(inMemory: true)
         let context = persistenceController.container.viewContext
         let store = TripStore(context: context)
@@ -129,13 +129,91 @@ final class TripRecorderTests: XCTestCase {
 
         recorder.recoverActiveTrips(now: now)
 
+        XCTAssertEqual(try store.fetchRecentTrips(limit: 1).first?.id, tripId)
+        XCTAssertTrue(try journal.activeDrafts().isEmpty)
+        XCTAssertTrue(try journal.samples(for: tripId).isEmpty)
+        let outcome = try XCTUnwrap(journal.captureOutcomes().first)
+        XCTAssertEqual(outcome.status, "persisted")
+        XCTAssertEqual(outcome.source, "recovered")
+
+        // Une seconde relance ne doit ni recreer ni perdre le trajet deja
+        // valide, meme si l'app est interrompue pendant le cycle de reprise.
+        recorder.recoverActiveTrips(now: now)
+        XCTAssertEqual(try store.fetchRecentTrips(limit: 5).map(\.id), [tripId])
+    }
+
+    func testRecoverStaleUnreliableActiveTripRejectsButPreservesEvidence() throws {
+        let persistenceController = PersistenceController(inMemory: true)
+        let context = persistenceController.container.viewContext
+        let store = TripStore(context: context)
+        let manager = TripManager(store: store)
+        let journal = ActiveTripJournal(context: context)
+        let recorder = TripRecorder(journal: journal, tripManager: manager)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let start = now.addingTimeInterval(-14 * 60 * 60)
+        let tripId = UUID()
+        let samples = [routeSamples(start: start).first!]
+        let activeTrip = ActiveDetectedTrip(
+            id: tripId,
+            startedAt: start,
+            lastUpdatedAt: start,
+            lastMovingAt: start,
+            distanceMeters: 0,
+            sampleCount: samples.count
+        )
+        try journal.startTrip(activeTrip, vehicleType: .moto, samples: samples)
+
+        recorder.recoverActiveTrips(now: now)
+
         XCTAssertTrue(try store.fetchRecentTrips(limit: 1).isEmpty)
         XCTAssertTrue(try journal.activeDrafts().isEmpty)
         XCTAssertEqual(try journal.samples(for: tripId).count, samples.count)
         let outcome = try XCTUnwrap(journal.captureOutcomes().first)
         XCTAssertEqual(outcome.status, "rejected")
-        XCTAssertEqual(outcome.reason, "staleActiveTrip")
-        XCTAssertEqual(outcome.source, "recovery")
+        XCTAssertEqual(outcome.source, "recovered")
+    }
+
+    func testRecoveryAfterCleanupInterruptionDoesNotDuplicateAndEventuallyCleansJournal() throws {
+        let persistenceController = PersistenceController(inMemory: true)
+        let context = persistenceController.container.viewContext
+        let store = TripStore(context: context)
+        let manager = TripManager(store: store)
+        let backingJournal = ActiveTripJournal(context: context)
+        let start = Date().addingTimeInterval(-600)
+        let samples = routeSamples(start: start)
+        let tripId = UUID()
+        let activeTrip = ActiveDetectedTrip(
+            id: tripId,
+            startedAt: start,
+            lastUpdatedAt: start.addingTimeInterval(600),
+            lastMovingAt: start.addingTimeInterval(600),
+            distanceMeters: 1_200,
+            sampleCount: samples.count
+        )
+        try backingJournal.startTrip(activeTrip, vehicleType: .moto, samples: samples)
+
+        // Simule l'arret de l'app entre la sauvegarde du trajet et le
+        // nettoyage du journal durable.
+        let interruptedJournal = FinalizationFailureOnceJournal(backing: backingJournal)
+        let interruptedRecorder = TripRecorder(journal: interruptedJournal, tripManager: manager)
+        interruptedRecorder.recoverActiveTrips()
+
+        XCTAssertEqual(try store.fetchRecentTrips(limit: 5).map(\.id), [tripId])
+        XCTAssertEqual(try backingJournal.activeDrafts().map(\.id), [tripId])
+        XCTAssertEqual(try backingJournal.samples(for: tripId).count, samples.count)
+
+        // Une nouvelle instance represente un vrai redemarrage. Elle doit
+        // reconnaitre le trajet deja ecrit, ne pas le dupliquer, puis finir le
+        // nettoyage qui avait ete interrompu.
+        let recoveredRecorder = TripRecorder(journal: backingJournal, tripManager: manager)
+        recoveredRecorder.recoverActiveTrips()
+
+        XCTAssertEqual(try store.fetchRecentTrips(limit: 5).map(\.id), [tripId])
+        XCTAssertTrue(try backingJournal.activeDrafts().isEmpty)
+        XCTAssertTrue(try backingJournal.samples(for: tripId).isEmpty)
+        let outcome = try XCTUnwrap(backingJournal.captureOutcomes().first)
+        XCTAssertEqual(outcome.status, "duplicate")
+        XCTAssertEqual(outcome.source, "recovered")
     }
 
     func testStaleRecoveryKeepsDraftWhenSamplesCannotBeRead() throws {
@@ -292,5 +370,42 @@ private final class SamplesReadFailureJournal: ActiveTripJournaling {
         sampleCount: Int
     ) throws {
         finalizeWasCalled = true
+    }
+}
+
+private final class FinalizationFailureOnceJournal: ActiveTripJournaling {
+    private let backing: ActiveTripJournal
+    private var shouldFailFinalization = true
+
+    init(backing: ActiveTripJournal) {
+        self.backing = backing
+    }
+
+    func activeDrafts() throws -> [ActiveTripDraftRecord] {
+        try backing.activeDrafts()
+    }
+
+    func samples(for tripId: UUID) throws -> [LocationSample] {
+        try backing.samples(for: tripId)
+    }
+
+    func finalizeTrip(
+        id tripId: UUID,
+        status: String,
+        reason: String,
+        source: String,
+        sampleCount: Int
+    ) throws {
+        if shouldFailFinalization {
+            shouldFailFinalization = false
+            throw NSError(domain: "TripRecorderTests", code: 2)
+        }
+        try backing.finalizeTrip(
+            id: tripId,
+            status: status,
+            reason: reason,
+            source: source,
+            sampleCount: sampleCount
+        )
     }
 }

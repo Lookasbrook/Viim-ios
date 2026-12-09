@@ -127,13 +127,19 @@ enum FuelPriceGeographyMatcher {
               let sourceIdentifier = settings.sourceIdentifier,
               let evidenceLocality = settings.locality,
               let acquisition = settings.locationEvidence,
-              acquisition.isStructurallyValid,
-              let expected = canonicalEvidenceLocality(
-                sourceIdentifier: sourceIdentifier,
-                countryCode: acquisition.countryCode,
-                regionCode: acquisition.regionCode,
-                locality: acquisition.locality
-              ) else {
+              acquisition.isStructurallyValid else {
+            return false
+        }
+        if sourceIdentifier == OfficialFuelPriceEvidenceContract.burkinaIdentifier {
+            return acquisition.countryCode == "BF" &&
+                !evidenceLocality.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        guard let expected = canonicalEvidenceLocality(
+            sourceIdentifier: sourceIdentifier,
+            countryCode: acquisition.countryCode,
+            regionCode: acquisition.regionCode,
+            locality: acquisition.locality
+        ) else {
             return false
         }
         return normalize(expected) == normalize(evidenceLocality)
@@ -180,6 +186,8 @@ enum FuelPriceGeographyMatcher {
         }
 
         switch sourceIdentifier {
+        case OfficialFuelPriceEvidenceContract.burkinaIdentifier:
+            return endpoint.countryCode == "BF"
         case OfficialFuelPriceEvidenceContract.ontarioIdentifier:
             guard endpoint.countryCode == "CA", isOntario(endpoint.regionCode) else {
                 return false
@@ -261,13 +269,29 @@ final class AppleTripEndpointLocalityResolver: TripEndpointLocalityResolving {
             preferredLocale: Locale(identifier: "fr_CA")
         )
         guard let placemark = placemarks.first,
-              let countryCode = placemark.isoCountryCode,
-              let regionCode = placemark.administrativeArea,
-              let locality = FuelPriceLookupRequest.coarseLocality(
+              let isoCountryCode = placemark.isoCountryCode else {
+            throw CLError(.geocodeFoundNoResult)
+        }
+        let countryCode = isoCountryCode.uppercased()
+        let regionCode: String
+        let locality: String
+        if countryCode == "BF" {
+            let area = placemark.administrativeArea?.trimmingCharacters(in: .whitespacesAndNewlines)
+            regionCode = area?.isEmpty == false ? area! : "BF"
+            locality = FuelPriceLookupRequest.coarseLocality(
                 locality: placemark.locality,
                 regionCode: regionCode
-              ) else {
-            throw CLError(.geocodeFoundNoResult)
+            ) ?? "Burkina Faso"
+        } else {
+            guard let adminArea = placemark.administrativeArea,
+                  let resolvedLocality = FuelPriceLookupRequest.coarseLocality(
+                    locality: placemark.locality,
+                    regionCode: adminArea
+                  ) else {
+                throw CLError(.geocodeFoundNoResult)
+            }
+            regionCode = adminArea
+            locality = resolvedLocality
         }
         let result = TripEndpointLocality(
             countryCode: countryCode,

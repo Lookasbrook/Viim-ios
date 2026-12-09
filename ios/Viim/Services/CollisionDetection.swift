@@ -2,6 +2,7 @@ import CoreLocation
 import CoreMotion
 import CryptoKit
 import Foundation
+import simd
 
 enum CollisionActivationBlocker: String, CaseIterable, Hashable {
     case serverKillSwitchDisabled
@@ -212,6 +213,10 @@ struct CollisionShadowCandidate: Codable, Equatable, Identifiable {
     let postImpactSpeedAccuracyKmh: Double?
     let tripID: UUID?
     let vehicleType: VehicleType?
+    let predictedProbability: Double?
+    let severityTier: CollisionSeverityTier?
+    let gpsDropoutPost: Bool?
+    let gravityTiltChangeDeg: Double?
 
     init(
         id: UUID,
@@ -226,7 +231,11 @@ struct CollisionShadowCandidate: Codable, Equatable, Identifiable {
         preImpactSpeedAccuracyKmh: Double? = nil,
         postImpactSpeedAccuracyKmh: Double? = nil,
         tripID: UUID? = nil,
-        vehicleType: VehicleType? = nil
+        vehicleType: VehicleType? = nil,
+        predictedProbability: Double? = nil,
+        severityTier: CollisionSeverityTier? = nil,
+        gpsDropoutPost: Bool? = nil,
+        gravityTiltChangeDeg: Double? = nil
     ) {
         self.id = id
         self.algorithmVersion = algorithmVersion
@@ -241,6 +250,10 @@ struct CollisionShadowCandidate: Codable, Equatable, Identifiable {
         self.postImpactSpeedAccuracyKmh = postImpactSpeedAccuracyKmh
         self.tripID = tripID
         self.vehicleType = vehicleType
+        self.predictedProbability = predictedProbability
+        self.severityTier = severityTier
+        self.gpsDropoutPost = gpsDropoutPost
+        self.gravityTiltChangeDeg = gravityTiltChangeDeg
     }
 
     /// Validation volontairement large : elle rejette uniquement les donnees
@@ -265,7 +278,9 @@ struct CollisionShadowCandidate: Codable, Equatable, Identifiable {
             postImpactSpeedKmh <= preImpactSpeedKmh &&
             abs(expectedSpeedLoss - speedLossKmh) <= 0.1 &&
             Self.isValidAccuracy(preImpactSpeedAccuracyKmh) &&
-            Self.isValidAccuracy(postImpactSpeedAccuracyKmh)
+            Self.isValidAccuracy(postImpactSpeedAccuracyKmh) &&
+            (predictedProbability.map { $0.isFinite && (0...1).contains($0) } ?? true) &&
+            (gravityTiltChangeDeg.map { $0.isFinite && (0...180).contains($0) } ?? true)
     }
 
     private static func isValidAccuracy(_ accuracyKmh: Double?) -> Bool {
@@ -287,7 +302,11 @@ struct CollisionShadowCandidate: Codable, Equatable, Identifiable {
             preImpactSpeedAccuracyKmh: preImpactSpeedAccuracyKmh,
             postImpactSpeedAccuracyKmh: postImpactSpeedAccuracyKmh,
             tripID: tripID,
-            vehicleType: vehicleType
+            vehicleType: vehicleType,
+            predictedProbability: predictedProbability,
+            severityTier: severityTier,
+            gpsDropoutPost: gpsDropoutPost,
+            gravityTiltChangeDeg: gravityTiltChangeDeg
         )
     }
 }
@@ -1480,7 +1499,12 @@ final class CollisionShadowMonitor {
     private let queue: OperationQueue
     private let journal: CollisionShadowJournal
     private let coverageJournal: CollisionShadowCoverageJournal
+    private let vehicleModeDetector: VehicleModeConsistencyDetector?
     private var engine = CollisionDetectionEngine()
+    private let extractor6DOF = Collision6DOFFeatureExtractor()
+    private var pending6DOFEvaluationAt: Date?
+    private var last6DOFCandidateAt: Date?
+    private var modeBatchBuffer: [VehicleModeWindowSample] = []
     private var vehicleType: VehicleType?
     private var activeTripContext: CollisionShadowTripContext?
     private var isLocationCollectionActive = false
@@ -1504,11 +1528,13 @@ final class CollisionShadowMonitor {
     init(
         motionManager: CMMotionManager = CMMotionManager(),
         journal: CollisionShadowJournal = CollisionShadowJournal(),
-        coverageJournal: CollisionShadowCoverageJournal = CollisionShadowCoverageJournal()
+        coverageJournal: CollisionShadowCoverageJournal = CollisionShadowCoverageJournal(),
+        vehicleModeDetector: VehicleModeConsistencyDetector? = nil
     ) {
         self.motionManager = motionManager
         self.journal = journal
         self.coverageJournal = coverageJournal
+        self.vehicleModeDetector = vehicleModeDetector
         let queue = OperationQueue()
         queue.name = "com.yamstack.viim.collision-shadow"
         queue.qualityOfService = .userInitiated
@@ -1627,6 +1653,9 @@ final class CollisionShadowMonitor {
     private func startMonitoring() {
         guard let activeTripContext, let vehicleType else { return }
         engine.reset()
+        extractor6DOF.reset()
+        pending6DOFEvaluationAt = nil
+        modeBatchBuffer.removeAll(keepingCapacity: true)
         motionClockOffset = nil
         lastMotionTimestamp = nil
         didLogMotionError = false
@@ -1668,6 +1697,9 @@ final class CollisionShadowMonitor {
         motionManager.stopDeviceMotionUpdates()
         isMonitoring = false
         engine.reset()
+        extractor6DOF.reset()
+        pending6DOFEvaluationAt = nil
+        modeBatchBuffer.removeAll(keepingCapacity: true)
         latestLocation = nil
         motionClockOffset = nil
         lastMotionTimestamp = nil
@@ -1684,6 +1716,8 @@ final class CollisionShadowMonitor {
             // Une suspension ou un trou de livraison casse la continuite du
             // signal. Ne jamais confirmer un impact a travers ce trou.
             engine.reset()
+            extractor6DOF.reset()
+            pending6DOFEvaluationAt = nil
             ViimDiagnostics.log("collision.shadow.gap reset=true")
         }
         lastMotionTimestamp = motionTimestamp
@@ -1698,6 +1732,7 @@ final class CollisionShadowMonitor {
         flushPendingPersistence(at: timestamp)
 
         let acceleration = motion.userAcceleration
+        let gravity = motion.gravity
         let rotation = motion.rotationRate
         let accelerationMagnitude = sqrt(
             acceleration.x * acceleration.x +
@@ -1712,13 +1747,55 @@ final class CollisionShadowMonitor {
 
         let location = latestLocation
         let hasReportedSpeed = location.map { $0.speed >= 0 && $0.speedAccuracy >= 0 } == true
+        let gpsSpdKmh = hasReportedSpeed ? location.map { $0.speed * 3.6 } : nil
+        let gpsSaccKmh = hasReportedSpeed ? location.map { $0.speedAccuracy * 3.6 } : nil
+        let gpsTs = hasReportedSpeed ? location?.timestamp : nil
+
+        let ua3 = SIMD3<Double>(acceleration.x, acceleration.y, acceleration.z)
+        let g3 = SIMD3<Double>(gravity.x, gravity.y, gravity.z)
+        let gyro3 = SIMD3<Double>(rotation.x, rotation.y, rotation.z)
+
+        extractor6DOF.append(Collision6DOFFrame(
+            timestamp: timestamp,
+            userAccelerationG: ua3,
+            gravityUnit: g3,
+            rotationRateRadS: gyro3,
+            gpsSpeedKmh: gpsSpdKmh,
+            gpsSpeedAccuracyKmh: gpsSaccKmh,
+            gpsTimestamp: gpsTs
+        ))
+
+        if let vehicleModeDetector {
+            modeBatchBuffer.append(VehicleModeWindowSample(
+                userAccelG: ua3,
+                gravityUnit: g3,
+                gyroRadS: gyro3,
+                speedKmh: gpsSpdKmh
+            ))
+            if modeBatchBuffer.count >= 50 {
+                let batch = modeBatchBuffer
+                modeBatchBuffer.removeAll(keepingCapacity: true)
+                Task { @MainActor in
+                    for sample in batch {
+                        vehicleModeDetector.ingest(sample: sample)
+                    }
+                }
+            }
+        }
+
+        if pending6DOFEvaluationAt == nil,
+           (accelerationMagnitude >= 2.2 || rotationMagnitude >= 2.5),
+           last6DOFCandidateAt.map({ timestamp.timeIntervalSince($0) >= 60 }) ?? true {
+            pending6DOFEvaluationAt = timestamp.addingTimeInterval(7.5)
+        }
+
         let frame = CollisionSensorFrame(
             timestamp: timestamp,
             userAccelerationMagnitudeG: accelerationMagnitude,
             rotationRateMagnitude: rotationMagnitude,
-            gpsSpeedKmh: hasReportedSpeed ? location.map { $0.speed * 3.6 } : nil,
-            gpsSpeedAccuracyKmh: hasReportedSpeed ? location.map { $0.speedAccuracy * 3.6 } : nil,
-            gpsTimestamp: hasReportedSpeed ? location?.timestamp : nil
+            gpsSpeedKmh: gpsSpdKmh,
+            gpsSpeedAccuracyKmh: gpsSaccKmh,
+            gpsTimestamp: gpsTs
         )
         let hasQualifiedGPS = CollisionDetectionPolicy.shadowV2
             .qualifiedSpeed(from: frame) != nil
@@ -1728,7 +1805,47 @@ final class CollisionShadowMonitor {
         ) ?? false
         checkpointCoverage(at: timestamp, force: coverageObservedGap)
 
-        guard let rawCandidate = engine.ingest(frame),
+        var candidateToPersist: CollisionShadowCandidate?
+        if let dueAt = pending6DOFEvaluationAt, timestamp >= dueAt {
+            pending6DOFEvaluationAt = nil
+            if let vehicleType,
+               let prediction = extractor6DOF.extractAndClassify(vehicleType: vehicleType),
+               prediction.tier != .ignored {
+                last6DOFCandidateAt = timestamp
+                let preV = max(0.0, prediction.preImpactSpeedKmh)
+                let postV = min(preV, max(0.0, prediction.postImpactSpeedKmh))
+                candidateToPersist = CollisionShadowCandidate(
+                    id: UUID(),
+                    algorithmVersion: CollisionDetectionEngine.algorithmVersion,
+                    impactAt: prediction.peakTimestamp,
+                    confirmedAt: timestamp,
+                    peakUserAccelerationG: prediction.peakUserAccelerationG,
+                    peakRotationRate: prediction.peakRotationRate,
+                    preImpactSpeedKmh: preV,
+                    postImpactSpeedKmh: postV,
+                    speedLossKmh: max(0.0, preV - postV),
+                    preImpactSpeedAccuracyKmh: prediction.preImpactSpeedAccuracyKmh,
+                    postImpactSpeedAccuracyKmh: prediction.postImpactSpeedAccuracyKmh,
+                    predictedProbability: prediction.probability,
+                    severityTier: prediction.tier,
+                    gpsDropoutPost: prediction.gpsDropoutPost,
+                    gravityTiltChangeDeg: prediction.gravityTiltChangeDeg
+                )
+                ViimDiagnostics.log(String(
+                    format: "collision.shadow.gbdt6dof prob=%.3f tier=%@ gpsDropout=%@ tiltDeg=%.1f alerts=false",
+                    prediction.probability,
+                    prediction.tier.rawValue,
+                    prediction.gpsDropoutPost ? "true" : "false",
+                    prediction.gravityTiltChangeDeg
+                ))
+            }
+        }
+
+        if let shadowV2Candidate = engine.ingest(frame), candidateToPersist == nil {
+            candidateToPersist = shadowV2Candidate
+        }
+
+        guard let rawCandidate = candidateToPersist,
               let activeTripID = activeTripContext?.id,
               let vehicleType else { return }
         let candidate = rawCandidate.contextualized(

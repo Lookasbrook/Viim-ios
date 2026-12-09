@@ -173,25 +173,44 @@ struct AssistanceView: View {
                 VStack(spacing: 12) {
                     AssistanceHero()
 
-                    ViimCard {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Label("assistance.collectionHealth.title", systemImage: "waveform.path.ecg")
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundStyle(ViimColors.text)
-                                Spacer()
-                                ViimChip(
-                                    titleKey: collectionHealthStatus.localizedDetailKey,
-                                    style: collectionHealthChipStyle
-                                )
-                            }
-                            // La puce ci-dessus porte deja la phrase d'etat
-                            // (cf. collection.health.*) : ne pas la repeter ici.
-                            Text(
-                                "assistance.collectionHealth.summary \(collectionHealthSummary.acceptedSampleHeartbeatCount) \(collectionHealthSummary.persistedTripCount) \(collectionHealthSummary.rejectedTripCount) \(collectionHealthSummary.recoveredTripCount)"
+                    SectionHeader(titleKey: "assistance.emergency.section")
+
+                    if detectedEmergencyCountry == .canada {
+                        EmergencyButton(
+                            titleKey: "assistance.emergency.call911",
+                            phoneNumber: emergencyNumbers.firefighters,
+                            tint: ViimColors.red
+                        )
+                    } else if detectedEmergencyCountry == .burkinaFaso {
+                        HStack(spacing: 8) {
+                            EmergencyButton(
+                                titleKey: "assistance.firefighters.title",
+                                phoneNumber: emergencyNumbers.firefighters,
+                                tint: ViimColors.red
                             )
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(ViimColors.muted)
+                            EmergencyButton(
+                                titleKey: "assistance.police.title",
+                                phoneNumber: emergencyNumbers.police,
+                                tint: ViimColors.navy
+                            )
+                            EmergencyButton(
+                                titleKey: "assistance.samu.title",
+                                phoneNumber: "112",
+                                tint: ViimColors.green
+                            )
+                        }
+                    } else {
+                        HStack(spacing: 10) {
+                            EmergencyButton(
+                                titleKey: "assistance.firefighters.title",
+                                phoneNumber: emergencyNumbers.firefighters,
+                                tint: ViimColors.red
+                            )
+                            EmergencyButton(
+                                titleKey: "assistance.police.title",
+                                phoneNumber: emergencyNumbers.police,
+                                tint: ViimColors.navy
+                            )
                         }
                     }
 
@@ -234,46 +253,6 @@ struct AssistanceView: View {
                     }
 
                     ViimCard {
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack(alignment: .top) {
-                                Label("assistance.collisionCalibration.title", systemImage: "waveform.path.ecg")
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundStyle(ViimColors.text)
-                                Spacer(minLength: 8)
-                                ViimChip(
-                                    titleKey: automaticCollisionStatusKey,
-                                    style: automaticCollisionStatusStyle
-                                )
-                            }
-
-                            Text("assistance.collisionCalibration.detail")
-                                .font(.caption)
-                                .foregroundStyle(ViimColors.muted)
-                                .fixedSize(horizontal: false, vertical: true)
-
-                            #if DEBUG
-                            NavigationLink {
-                                CollisionCalibrationReviewView()
-                            } label: {
-                                HStack {
-                                    Text("assistance.collisionCalibration.reviewAction")
-                                    Spacer()
-                                    Text("\(collisionCalibrationReviewStore.pendingCandidates.count)")
-                                        .monospacedDigit()
-                                    Image(systemName: "chevron.right")
-                                }
-                                .font(.caption.weight(.bold))
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 40)
-                            }
-                            .buttonStyle(.bordered)
-                            .tint(ViimColors.warning)
-                            .accessibilityIdentifier("assistance.collisionCalibration.review")
-                            #endif
-                        }
-                    }
-
-                    ViimCard {
                         VStack(spacing: 0) {
                             NavigationLink {
                                 AssistanceLocationView()
@@ -297,21 +276,6 @@ struct AssistanceView: View {
                             .buttonStyle(.plain)
 
                         }
-                    }
-
-                    SectionHeader(titleKey: "assistance.emergency.section")
-
-                    HStack(spacing: 10) {
-                        EmergencyButton(
-                            titleKey: "assistance.firefighters.title",
-                            phoneNumber: emergencyNumbers.firefighters,
-                            tint: ViimColors.red
-                        )
-                        EmergencyButton(
-                            titleKey: "assistance.police.title",
-                            phoneNumber: emergencyNumbers.police,
-                            tint: ViimColors.navy
-                        )
                     }
 
                     Text("assistance.medical.privacy")
@@ -359,10 +323,17 @@ struct AssistanceView: View {
         collisionCalibrationReviewStore.reload()
     }
 
+    private var detectedEmergencyCountry: SupportedCountry {
+        switch PreventionRegion.classifyForAmbientServices(location: locationService.latestLocation) {
+        case .burkina: return .burkinaFaso
+        case .canada: return .canada
+        case .outsideKnownRegions, .unknown:
+            return onboardingStore.profile?.country ?? .other
+        }
+    }
+
     private var emergencyNumbers: EmergencyNumbers {
-        EmergencyNumberCatalog.numbers(
-            for: onboardingStore.profile?.country ?? .other
-        )
+        EmergencyNumberCatalog.numbers(for: detectedEmergencyCountry)
     }
 
     private var emergencyContactStatusKey: LocalizedStringKey {
@@ -787,6 +758,23 @@ private struct CollisionCalibrationCandidateCard: View {
                             String(localized: "assistance.collisionCalibration.speedLoss"),
                             candidate.speedLossKmh
                         ))
+                        if let prob = candidate.predictedProbability {
+                            Text(String.localizedStringWithFormat(
+                                String(localized: "assistance.collisionCalibration.probability"),
+                                prob * 100
+                            ))
+                        }
+                        if let tilt = candidate.gravityTiltChangeDeg {
+                            Text(String.localizedStringWithFormat(
+                                String(localized: "assistance.collisionCalibration.tiltDeg"),
+                                tilt
+                            ))
+                        }
+                        if let gpsDrop = candidate.gpsDropoutPost {
+                            Text(gpsDrop
+                                ? String(localized: "assistance.collisionCalibration.gpsDropout")
+                                : String(localized: "assistance.collisionCalibration.gpsConfirmed"))
+                        }
                         Text(candidate.algorithmVersion)
                     }
                     .font(.caption2.monospacedDigit())
@@ -1126,6 +1114,9 @@ private struct AssistanceLocationView: View {
     }
 
     private var canUseManualAlerts: Bool {
+        guard protectionReadinessService.snapshot.network == .online else {
+            return false
+        }
         if case .configuredUnverified = protectionReadinessService.snapshot.manualAlerts {
             return !emergencyContacts.isEmpty && contactsConsent
         }
@@ -1133,6 +1124,9 @@ private struct AssistanceLocationView: View {
     }
 
     private var manualAlertsBlockingDetailKey: LocalizedStringKey {
+        if protectionReadinessService.snapshot.network == .offline {
+            return "assistance.error.offline"
+        }
         switch protectionReadinessService.snapshot.manualAlerts {
         case .unavailable:
             return "assistance.contacts.unavailable"

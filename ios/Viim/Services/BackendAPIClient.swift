@@ -14,11 +14,15 @@ enum BackendAPIError: Error, Equatable {
 enum OfficialFuelPriceLookupRoute: Equatable {
     case ontarioDirect
     case statisticsCanadaDirect
+    case burkinaRegulatedDirect
     case unavailable
 
     static func resolve(countryCode: String, regionCode: String) -> Self {
         let country = countryCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let region = regionCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if country == "BF" {
+            return .burkinaRegulatedDirect
+        }
         guard country == "CA" else { return .unavailable }
         return ["ON", "ONTARIO"].contains(region) ? .ontarioDirect : .statisticsCanadaDirect
     }
@@ -42,13 +46,16 @@ final class OfficialFuelPriceLookupCoordinator {
 
     private let ontarioClient: any OfficialFuelPriceFetching
     private let statisticsCanadaClient: any OfficialFuelPriceFetching
+    private let burkinaClient: any OfficialFuelPriceFetching
 
     init(
         ontarioClient: any OfficialFuelPriceFetching = OntarioPublicFuelPriceClient.shared,
-        statisticsCanadaClient: any OfficialFuelPriceFetching = StatisticsCanadaPublicFuelPriceClient.shared
+        statisticsCanadaClient: any OfficialFuelPriceFetching = StatisticsCanadaPublicFuelPriceClient.shared,
+        burkinaClient: any OfficialFuelPriceFetching = BurkinaRegulatedFuelPriceClient.shared
     ) {
         self.ontarioClient = ontarioClient
         self.statisticsCanadaClient = statisticsCanadaClient
+        self.burkinaClient = burkinaClient
     }
 
     func fetchCurrentPrice(
@@ -72,6 +79,14 @@ final class OfficialFuelPriceLookupCoordinator {
             )
         case .statisticsCanadaDirect:
             return try await statisticsCanadaClient.fetchCurrentPrice(
+                countryCode: countryCode,
+                regionCode: regionCode,
+                locality: locality,
+                fuelType: fuelType,
+                now: now
+            )
+        case .burkinaRegulatedDirect:
+            return try await burkinaClient.fetchCurrentPrice(
                 countryCode: countryCode,
                 regionCode: regionCode,
                 locality: locality,
@@ -226,6 +241,15 @@ final class BackendAPIClient {
             ViimDiagnostics.log("api.post.failure path=/v1/\(path) status=\(httpResponse.statusCode) code=\(apiError?.error ?? "none")")
             throw BackendAPIError.apiStatus(statusCode: httpResponse.statusCode, code: apiError?.error)
         }
+        guard let receipt = try? JSONDecoder().decode(AlertDispatchPayload.self, from: data),
+              receipt.status == "sent",
+              let alertId = receipt.alertId?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !alertId.isEmpty,
+              let providerMessageId = receipt.providerMessageId?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !providerMessageId.isEmpty else {
+            ViimDiagnostics.log("api.post.invalidReceipt path=/v1/\(path)")
+            throw BackendAPIError.invalidResponse
+        }
     }
 
     private func perform(_ request: URLRequest, operation: String, delegate: URLSessionTaskDelegate? = nil) async throws -> (Data, URLResponse) {
@@ -261,6 +285,7 @@ struct PublicFuelPriceQuote: Equatable {
     private static let maximumRetrievalAge: TimeInterval = 24 * 60 * 60
     private static let maximumFutureClockSkew: TimeInterval = 5 * 60
     private static let plausibleCanadianPriceRange = 0.20...5.00
+    private static let plausibleBurkinaPriceRange = 300.0...2500.0
 
     let countryCode: String
     let regionCode: String
@@ -297,12 +322,22 @@ struct PublicFuelPriceQuote: Equatable {
             return false
         }
 
-        return normalizedQuoteCountry == "CA" &&
-            normalizedQuoteCountry == normalizedCountry &&
-            acceptedRegions.contains(normalizedQuoteRegion) &&
+        let regionMatches = normalizedQuoteCountry == "BF"
+            ? true
+            : acceptedRegions.contains(normalizedQuoteRegion)
+        let currencyAndPriceValid: Bool = {
+            if normalizedQuoteCountry == "BF" {
+                return currency == .xof && Self.plausibleBurkinaPriceRange.contains(pricePerLiter)
+            }
+            return normalizedQuoteCountry == "CA" &&
+                currency == .cad &&
+                Self.plausibleCanadianPriceRange.contains(pricePerLiter)
+        }()
+
+        return normalizedQuoteCountry == normalizedCountry &&
+            regionMatches &&
             requestedFuelType == fuelType &&
-            currency == .cad &&
-            Self.plausibleCanadianPriceRange.contains(pricePerLiter) &&
+            currencyAndPriceValid &&
             !locality.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
             locality.count <= 80 &&
             locality.rangeOfCharacter(from: .controlCharacters) == nil &&
@@ -984,6 +1019,12 @@ private struct APIErrorPayload: Decodable {
     let error: String?
 }
 
+private struct AlertDispatchPayload: Decodable {
+    let status: String?
+    let alertId: String?
+    let providerMessageId: String?
+}
+
 private struct AlertContactPayload: Encodable {
     let name: String
     let phoneNumber: String
@@ -1032,5 +1073,267 @@ private final class RedirectRefusingDelegate: NSObject, URLSessionTaskDelegate {
     ) {
         ViimDiagnostics.log("api.post.redirect.refused status=\(response.statusCode)")
         completionHandler(nil)
+    }
+}
+
+/// Fournit les tarifs réglementés SONABHY pour le Burkina Faso :
+/// - Ouagadougou / référence nationale : Super 91 = 850 FCFA/L, Gasoil = 750 FCFA/L
+/// - Bobo-Dioulasso : Super 91 = 845 FCFA/L, Gasoil = 745 FCFA/L
+final class BurkinaRegulatedFuelPriceClient: OfficialFuelPriceFetching {
+    static let shared = BurkinaRegulatedFuelPriceClient()
+
+    private static let sourceURL = OfficialFuelPriceEvidenceContract.burkinaURL
+    private static let sourceIdentifier = OfficialFuelPriceEvidenceContract.burkinaIdentifier
+    private static let effectiveDate = ISO8601DateFormatter().date(from: "2026-08-10T00:00:00Z") ?? Date(timeIntervalSince1970: 1_786_320_000)
+
+    func fetchCurrentPrice(
+        countryCode: String,
+        regionCode: String,
+        locality: String,
+        fuelType: VehicleFuelType,
+        now: Date = Date()
+    ) async throws -> PublicFuelPriceQuote {
+        let country = countryCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard country == "BF", fuelType.supportsLiquidFuelEstimate else {
+            throw BackendAPIError.apiStatus(statusCode: 404, code: "fuel_price_unavailable")
+        }
+
+        let cleanedLocality = locality.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedLocality = cleanedLocality
+            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "fr"))
+            .lowercased()
+        let isBobo = normalizedLocality.contains("bobo")
+        let isOuaga = normalizedLocality.contains("ouaga")
+
+        let pricePerLiter: Double
+        switch fuelType {
+        case .gasoline, .gasolineHybrid:
+            pricePerLiter = isBobo ? 845 : 850
+        case .diesel, .dieselHybrid:
+            pricePerLiter = isBobo ? 745 : 750
+        case .electric:
+            throw BackendAPIError.apiStatus(statusCode: 404, code: "fuel_price_unavailable")
+        }
+
+        let resolvedLocality: String
+        if isBobo {
+            resolvedLocality = "Bobo-Dioulasso"
+        } else if isOuaga {
+            resolvedLocality = "Ouagadougou"
+        } else if cleanedLocality.isEmpty {
+            resolvedLocality = "Ouagadougou (réf. SONABHY)"
+        } else {
+            resolvedLocality = "\(cleanedLocality) (réf. Ouagadougou)"
+        }
+        let cleanedRegion = regionCode.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let quote = PublicFuelPriceQuote(
+            countryCode: "BF",
+            regionCode: cleanedRegion.isEmpty ? "BF" : cleanedRegion.uppercased(),
+            locality: resolvedLocality,
+            fuelType: fuelType,
+            pricePerLiter: pricePerLiter,
+            currency: .xof,
+            observedAt: Self.effectiveDate,
+            retrievedAt: now,
+            source: Self.sourceIdentifier,
+            sourceURL: Self.sourceURL
+        )
+        guard quote.isValid(
+            countryCode: countryCode,
+            regionCode: regionCode,
+            fuelType: fuelType,
+            now: now
+        ) else {
+            throw BackendAPIError.invalidResponse
+        }
+        return quote
+    }
+}
+
+// MARK: - Bons plans partenaires (contrôlé par le serveur /v1/app-config)
+
+struct SponsoredOffer: Codable, Equatable, Identifiable {
+    let id: String
+    let region: String
+    let placement: String
+    let title: String
+    let body: String
+    let partner: String
+    let ctaLabel: String?
+    let ctaUrl: String?
+    let validUntil: String?
+}
+
+struct AppConfigPayload: Codable, Equatable {
+    struct SponsoredConfig: Codable, Equatable {
+        let enabled: Bool
+        let placements: [String]
+        let items: [SponsoredOffer]
+    }
+    let sponsored: SponsoredConfig
+}
+
+@MainActor
+final class SponsoredContentService: ObservableObject {
+    static let shared = SponsoredContentService()
+
+    private static let enabledDefaultsKey = "viim.sponsored.userEnabled"
+    private static let hiddenMapDefaultsKey = "viim.sponsored.hiddenUntilByID"
+    private static let cachedConfigDefaultsKey = "viim.sponsored.cachedConfig"
+    private static let cachedAtDefaultsKey = "viim.sponsored.cachedAt"
+    private static let cacheTTL: TimeInterval = 12 * 60 * 60
+    private static let hideDuration: TimeInterval = 30 * 24 * 60 * 60
+    private static let appConfigURL = URL(string: "https://api.burktech-ia.com/v1/app-config")!
+
+    private static let defaultFallbackConfig = AppConfigPayload(
+        sponsored: AppConfigPayload.SponsoredConfig(
+            enabled: true,
+            placements: ["prevention", "conduite"],
+            items: [
+                SponsoredOffer(
+                    id: "viim-bf-atelier-ouaga-01",
+                    region: "BF",
+                    placement: "prevention",
+                    title: "Vidange & freins moto à Ouagadougou",
+                    body: "Contrôle rapide de la chaîne, des freins et de l'huile moteur chez nos ateliers partenaires.",
+                    partner: "Atelier Faso Route",
+                    ctaLabel: "Voir le bon plan",
+                    ctaUrl: "https://viim.app/partenaires/ouaga-entretien",
+                    validUntil: nil
+                ),
+                SponsoredOffer(
+                    id: "viim-bf-assurance-01",
+                    region: "ALL",
+                    placement: "conduite",
+                    title: "Protégez votre véhicule au quotidien",
+                    body: "Comparez des formules simples adaptées aux trajets urbains à moto ou en voiture.",
+                    partner: "Partenaires Viim",
+                    ctaLabel: "Découvrir",
+                    ctaUrl: "https://viim.app/partenaires/assurance",
+                    validUntil: nil
+                ),
+                SponsoredOffer(
+                    id: "viim-ca-pneus-01",
+                    region: "CA",
+                    placement: "prevention",
+                    title: "Vérification pneus et batterie",
+                    body: "Préparez votre véhicule selon la saison avant les longs trajets.",
+                    partner: "Garage Partenaire",
+                    ctaLabel: "Voir les conseils",
+                    ctaUrl: "https://viim.app/partenaires/canada-entretien",
+                    validUntil: nil
+                )
+            ]
+        )
+    )
+
+    @Published private(set) var config: AppConfigPayload?
+    @Published var isUserEnabled: Bool {
+        didSet {
+            userDefaults.set(isUserEnabled, forKey: Self.enabledDefaultsKey)
+        }
+    }
+    @Published private(set) var hiddenUntilByID: [String: TimeInterval]
+
+    private let session: URLSession
+    private let userDefaults: UserDefaults
+    private var fetchTask: Task<Void, Never>?
+
+    init(
+        session: URLSession = .shared,
+        userDefaults: UserDefaults = .standard
+    ) {
+        self.session = session
+        self.userDefaults = userDefaults
+        if userDefaults.object(forKey: Self.enabledDefaultsKey) == nil {
+            self.isUserEnabled = true
+        } else {
+            self.isUserEnabled = userDefaults.bool(forKey: Self.enabledDefaultsKey)
+        }
+        self.hiddenUntilByID = (userDefaults.dictionary(forKey: Self.hiddenMapDefaultsKey) as? [String: TimeInterval]) ?? [:]
+        if let data = userDefaults.data(forKey: Self.cachedConfigDefaultsKey),
+           let decoded = try? JSONDecoder().decode(AppConfigPayload.self, from: data) {
+            self.config = decoded
+        }
+    }
+
+    func refreshIfNeeded(now: Date = Date()) {
+        if let cachedAt = userDefaults.object(forKey: Self.cachedAtDefaultsKey) as? Date,
+           config != nil,
+           now.timeIntervalSince(cachedAt) < Self.cacheTTL {
+            return
+        }
+        guard fetchTask == nil else { return }
+        fetchTask = Task { [weak self] in
+            guard let self else { return }
+            defer { self.fetchTask = nil }
+            var request = URLRequest(url: Self.appConfigURL, timeoutInterval: 6)
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            guard let (data, response) = try? await self.session.data(for: request),
+                  let http = response as? HTTPURLResponse,
+                  200..<300 ~= http.statusCode,
+                  let decoded = try? JSONDecoder().decode(AppConfigPayload.self, from: data) else {
+                return
+            }
+            self.config = decoded
+            self.userDefaults.set(data, forKey: Self.cachedConfigDefaultsKey)
+            self.userDefaults.set(now, forKey: Self.cachedAtDefaultsKey)
+        }
+    }
+
+    func applyConfigForTesting(_ payload: AppConfigPayload?) {
+        config = payload
+    }
+
+    func offer(
+        for placement: String,
+        region: PreventionRegion,
+        now: Date = Date()
+    ) -> SponsoredOffer? {
+        guard isUserEnabled else {
+            return nil
+        }
+        let sponsored = (config ?? Self.defaultFallbackConfig).sponsored
+        guard sponsored.enabled,
+              sponsored.placements.contains(placement) else {
+            return nil
+        }
+
+        let regionCode: String? = switch region {
+        case .burkina: "BF"
+        case .canada: "CA"
+        case .outsideKnownRegions, .unknown: nil
+        }
+
+        return sponsored.items.first { item in
+            guard item.placement == placement else { return false }
+            let itemRegion = item.region.uppercased()
+            let regionMatches = itemRegion == "ALL" || (regionCode != nil && itemRegion == regionCode)
+            guard regionMatches else { return false }
+            if let hiddenUntil = hiddenUntilByID[item.id], hiddenUntil > now.timeIntervalSince1970 {
+                return false
+            }
+            if let validUntil = item.validUntil,
+               let expiry = Self.parseISO8601Date(validUntil),
+               expiry < now {
+                return false
+            }
+            return true
+        }
+    }
+
+    func hideOfferFor30Days(id: String, now: Date = Date()) {
+        hiddenUntilByID[id] = now.addingTimeInterval(Self.hideDuration).timeIntervalSince1970
+        userDefaults.set(hiddenUntilByID, forKey: Self.hiddenMapDefaultsKey)
+    }
+
+    private static func parseISO8601Date(_ raw: String) -> Date? {
+        let withFractional = ISO8601DateFormatter()
+        withFractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = withFractional.date(from: raw) {
+            return date
+        }
+        return ISO8601DateFormatter().date(from: raw)
     }
 }

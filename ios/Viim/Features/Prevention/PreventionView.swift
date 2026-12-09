@@ -23,10 +23,22 @@ enum PreventionRegion: Equatable {
     private static let maximumLocationAge: TimeInterval = 15 * 60
 
     static func classify(location: CLLocation?, now: Date = Date()) -> PreventionRegion {
+        classify(location: location, maxAge: maximumLocationAge, now: now)
+    }
+
+    static func classifyForAmbientServices(location: CLLocation?, now: Date = Date()) -> PreventionRegion {
+        classify(location: location, maxAge: 24 * 60 * 60, now: now)
+    }
+
+    private static func classify(
+        location: CLLocation?,
+        maxAge: TimeInterval,
+        now: Date
+    ) -> PreventionRegion {
         guard let location,
               location.horizontalAccuracy >= 0,
               location.horizontalAccuracy <= maximumRegionAccuracyMeters,
-              abs(now.timeIntervalSince(location.timestamp)) <= maximumLocationAge else {
+              abs(now.timeIntervalSince(location.timestamp)) <= maxAge else {
             return .unknown
         }
         let coordinate = location.coordinate
@@ -44,6 +56,9 @@ struct PreventionView: View {
     @EnvironmentObject private var onboardingStore: OnboardingStore
     @EnvironmentObject private var locationService: LocationService
     @EnvironmentObject private var tripManager: TripManager
+    @EnvironmentObject private var roadCompanionEngine: RoadCompanionEngine
+    @EnvironmentObject private var roadConditionsEngine: RoadConditionsEngine
+    @ObservedObject private var sponsoredService = SponsoredContentService.shared
     @StateObject private var maintenanceStore = MaintenanceStore()
     @State private var hasAppeared = false
 
@@ -54,97 +69,59 @@ struct PreventionView: View {
                     PreventionHero()
                         .staggeredAppear(hasAppeared, index: 0)
 
-                    // Zones a risque selon la region reelle de l'utilisateur.
-                    // La liste ONASER ne concerne que Ouagadougou : hors du
-                    // Burkina (ex. Quebec), on l'explique au lieu d'afficher
-                    // des rues d'une autre ville. Aucune alerte temps reel
-                    // n'existe encore : le chip ne doit pas pretendre le
-                    // contraire.
-                    Group {
-                    switch region {
-                    case .burkina:
-                        ViimCard {
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    Label("prevention.dangerZones.title", systemImage: "exclamationmark.triangle.fill")
-                                        .font(.system(size: 14, weight: .bold))
-                                        .foregroundStyle(ViimColors.text)
-                                    Spacer()
-                                    ViimChip(titleKey: "prevention.dangerZones.referenceChip", style: .neutral)
-                                }
-                                Text("prevention.dangerZones.source")
-                                    .font(.caption)
-                                    .foregroundStyle(ViimColors.muted)
-                                DangerZoneRow(titleKey: "prevention.zone.jeunes", detailKey: "prevention.zone.rank1", tint: ViimColors.red)
-                                DangerZoneRow(titleKey: "prevention.zone.insurrection", detailKey: "prevention.zone.rank2", tint: ViimColors.red)
-                                DangerZoneRow(titleKey: "prevention.zone.bassawarga", detailKey: "prevention.zone.rank3", tint: ViimColors.warning)
-                                Text("prevention.dangerZones.upcoming")
-                                    .font(.caption2)
-                                    .foregroundStyle(ViimColors.muted)
-                                    .padding(.top, 2)
-                            }
-                        }
-                    case .canada:
-                        ViimCard {
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    Label("prevention.dangerZones.canada.title", systemImage: "exclamationmark.triangle.fill")
-                                        .font(.system(size: 14, weight: .bold))
-                                        .foregroundStyle(ViimColors.text)
-                                    Spacer()
-                                    ViimChip(titleKey: "prevention.dangerZones.referenceChip", style: .neutral)
-                                }
-                                Text("prevention.dangerZones.canada.source")
-                                    .font(.caption)
-                                    .foregroundStyle(ViimColors.muted)
-                                DangerZoneRow(titleKey: "prevention.zone.canada.blackIce", detailKey: "prevention.zone.canada.blackIce.season", tint: ViimColors.red)
-                                DangerZoneRow(titleKey: "prevention.zone.canada.wildlife", detailKey: "prevention.zone.canada.wildlife.season", tint: ViimColors.red)
-                                DangerZoneRow(titleKey: "prevention.zone.canada.construction", detailKey: "prevention.zone.canada.construction.season", tint: ViimColors.warning)
-                                DangerZoneRow(titleKey: "prevention.zone.canada.school", detailKey: "prevention.zone.canada.school.season", tint: ViimColors.warning)
-                                Text("prevention.dangerZones.canada.upcoming")
-                                    .font(.caption2)
-                                    .foregroundStyle(ViimColors.muted)
-                                    .padding(.top, 2)
-                            }
-                        }
-                    case .outsideKnownRegions:
-                        ViimCard {
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    Label("prevention.dangerZones.outside.title", systemImage: "mappin.and.ellipse")
-                                        .font(.system(size: 14, weight: .bold))
-                                        .foregroundStyle(ViimColors.text)
-                                    Spacer()
-                                    ViimChip(titleKey: "prevention.dangerZones.outside.chip", style: .neutral)
-                                }
-                                Text("prevention.dangerZones.outside.detail")
-                                    .font(.caption)
-                                    .foregroundStyle(ViimColors.muted)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                    case .unknown:
-                        ViimCard {
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    Label("prevention.dangerZones.title", systemImage: "exclamationmark.triangle.fill")
-                                        .font(.system(size: 14, weight: .bold))
-                                        .foregroundStyle(ViimColors.text)
-                                    Spacer()
-                                    ViimChip(titleKey: "prevention.dangerZones.unknown.chip", style: .warning)
-                                }
-                                Text("prevention.dangerZones.unknown.detail")
-                                    .font(.caption)
-                                    .foregroundStyle(ViimColors.muted)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                    }
-                    }
+                    RoadConditionsCard(
+                        evaluation: roadConditionsEngine.evaluation,
+                        isVoiceEnabled: $roadCompanionEngine.isVoiceGuidanceEnabled
+                    )
                     .staggeredAppear(hasAppeared, index: 1)
 
-                    roadAdviceCard
-                        .staggeredAppear(hasAppeared, index: 2)
+                    Group {
+                        switch region {
+                        case .burkina, .canada:
+                            let vehicleType = onboardingStore.profile?.vehicleType ?? .voiture
+                            let list = roadCompanionEngine.nearbyZones(
+                                near: locationService.latestLocation,
+                                vehicleType: vehicleType
+                            )
+                            CompanionZonesCard(
+                                zones: list,
+                                vehicleType: vehicleType
+                            )
+                        case .outsideKnownRegions:
+                            ViimCard {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack {
+                                        Label("prevention.dangerZones.outside.title", systemImage: "mappin.and.ellipse")
+                                            .font(.system(size: 14, weight: .bold))
+                                            .foregroundStyle(ViimColors.text)
+                                        Spacer()
+                                        ViimChip(titleKey: "prevention.dangerZones.outside.chip", style: .neutral)
+                                    }
+                                    Text("prevention.dangerZones.outside.detail")
+                                        .font(.caption)
+                                        .foregroundStyle(ViimColors.muted)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        case .unknown:
+                            ViimCard {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack {
+                                        Label("prevention.dangerZones.title", systemImage: "exclamationmark.triangle.fill")
+                                            .font(.system(size: 14, weight: .bold))
+                                            .foregroundStyle(ViimColors.text)
+                                        Spacer()
+                                        ViimChip(titleKey: "prevention.dangerZones.unknown.chip", style: .warning)
+                                    }
+                                    Text("prevention.dangerZones.unknown.detail")
+                                        .font(.caption)
+                                        .foregroundStyle(ViimColors.muted)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+                    }
+                    .staggeredAppear(hasAppeared, index: 2)
 
                     MaintenanceCard(
                         vehicleName: vehicleName,
@@ -182,6 +159,13 @@ struct PreventionView: View {
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .staggeredAppear(hasAppeared, index: 4)
+
+                    if let offer = sponsoredService.offer(for: "prevention", region: region) {
+                        SponsoredSlotCard(
+                            offer: offer,
+                            onHide30Days: { sponsoredService.hideOfferFor30Days(id: offer.id) }
+                        )
+                    }
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
@@ -189,44 +173,31 @@ struct PreventionView: View {
             .background(ViimColors.background.ignoresSafeArea())
             .navigationTitle("prevention.title")
             .onAppear {
+                sponsoredService.refreshIfNeeded()
                 guard !hasAppeared else { return }
                 withAnimation(.spring(response: 0.6, dampingFraction: 0.8).delay(0.2)) {
                     hasAppeared = true
                 }
             }
             .task(id: onboardingStore.profile?.vehicleType.rawValue) {
-                if let vehicleType = onboardingStore.profile?.vehicleType {
-                    maintenanceStore.configure(vehicleType: vehicleType)
+                let vehicleType = onboardingStore.profile?.vehicleType ?? .voiture
+                if let profileVehicle = onboardingStore.profile?.vehicleType {
+                    maintenanceStore.configure(vehicleType: profileVehicle)
+                    roadCompanionEngine.configure(vehicleType: profileVehicle)
                 }
-                // Sans position fraiche, la region resterait "inconnue" et
-                // les zones a risque ne s'adapteraient pas au pays reel.
                 locationService.prepareForForegroundUse()
                 locationService.requestCurrentLocation()
+                roadConditionsEngine.refreshIfNeeded(
+                    location: locationService.latestLocation,
+                    vehicleType: vehicleType,
+                    isInActiveTrip: locationService.tripPhase == .active
+                )
             }
         }
     }
 
     private var region: PreventionRegion {
-        PreventionRegion.classify(location: locationService.latestLocation)
-    }
-
-    private var roadAdviceCard: some View {
-        ViimCard {
-            VStack(alignment: .leading, spacing: 4) {
-                Label("prevention.road.title", systemImage: "road.lanes")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(ViimColors.text)
-                    .padding(.bottom, 4)
-                PreventionListRow(icon: "cloud.rain.fill", titleKey: "prevention.weather.rainySeason.generic", detailKey: "prevention.weather.rainySeason.advice", tint: ViimColors.blue)
-                if region == .burkina {
-                    PreventionListRow(icon: "wind", titleKey: "prevention.weather.harmattan", detailKey: "prevention.weather.harmattan.advice", tint: ViimColors.warning)
-                }
-                if region == .canada {
-                    PreventionListRow(icon: "snowflake", titleKey: "prevention.weather.winter", detailKey: "prevention.weather.winter.advice", tint: ViimColors.blue)
-                }
-                PreventionListRow(icon: "moon.fill", titleKey: "prevention.weather.night", detailKey: "prevention.weather.night.advice", tint: ViimColors.navy, showsDivider: false)
-            }
-        }
+        PreventionRegion.classifyForAmbientServices(location: locationService.latestLocation)
     }
 
     private var vehicleName: String {
@@ -580,27 +551,31 @@ private struct PreventionHero: View {
     var body: some View {
         ZStack(alignment: .leading) {
             LinearGradient(
-                colors: [Color(hex: 0x123A28), ViimColors.green],
+                colors: [Color(hex: 0x185B43), ViimColors.vertNere],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
+            Circle()
+                .fill(ViimColors.soleilFaso.opacity(0.22))
+                .frame(width: 140, height: 140)
+                .blur(radius: 30)
+                .offset(x: 230, y: -35)
             Image(systemName: "shield.lefthalf.filled")
-                .font(.system(size: 82, weight: .bold))
-                .foregroundStyle(.white.opacity(0.13))
+                .font(.system(size: 78, weight: .bold))
+                .foregroundStyle(.white.opacity(0.14))
                 .offset(x: 216, y: 12)
             VStack(alignment: .leading, spacing: 6) {
                 Text("prevention.title")
                     .font(.system(size: 28, weight: .heavy, design: .rounded))
                     .foregroundStyle(.white)
                 Text("prevention.hero.detail")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.82))
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.88))
             }
             .padding(18)
         }
         .frame(height: 132)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .shadow(color: ViimColors.text.opacity(0.10), radius: 8, x: 0, y: 4)
     }
 }
 
@@ -697,5 +672,214 @@ private struct ChallengeDots: View {
             completed,
             total
         )
+    }
+}
+
+private struct RoadConditionsCard: View {
+    let evaluation: RoadConditionEvaluation
+    @Binding var isVoiceEnabled: Bool
+
+    var body: some View {
+        ViimCard {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Label("prevention.conditions.title", systemImage: iconName)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(ViimColors.text)
+                    Spacer(minLength: 4)
+                    if evaluation.isOfflineFallback {
+                        ViimChip(titleKey: "prevention.conditions.offlineBadge", style: .neutral)
+                    } else if let badge = evaluation.summaryBadgeText {
+                        Text(verbatim: badge)
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(severityTint)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(severityTint.opacity(0.12))
+                            .clipShape(Capsule())
+                    }
+                }
+
+                Text(verbatim: evaluation.title)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(severityTint)
+
+                Text(verbatim: evaluation.advice)
+                    .font(.caption)
+                    .foregroundStyle(ViimColors.text)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if let secondary = evaluation.secondary {
+                    HStack(spacing: 6) {
+                        Image(systemName: "info.circle.fill")
+                            .font(.caption2)
+                            .foregroundStyle(ViimColors.muted)
+                        Text(verbatim: "\(secondary.title) · \(secondary.advice)")
+                            .font(.caption2)
+                            .foregroundStyle(ViimColors.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
+                Divider()
+
+                Toggle(isOn: $isVoiceEnabled) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("companion.briefing.voiceToggle")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(ViimColors.text)
+                        Text("companion.briefing.voiceToggleHint")
+                            .font(.caption2)
+                            .foregroundStyle(ViimColors.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .tint(ViimColors.green)
+            }
+        }
+    }
+
+    private var severityTint: Color {
+        switch evaluation.severity {
+        case .critical: ViimColors.red
+        case .high: ViimColors.warningText
+        case .moderate: ViimColors.blue
+        case .info: ViimColors.text
+        }
+    }
+
+    private var iconName: String {
+        switch evaluation.severity {
+        case .critical, .high: "exclamationmark.triangle.fill"
+        case .moderate: "cloud.rain.fill"
+        case .info: "cloud.sun.fill"
+        }
+    }
+}
+
+private struct CompanionZonesCard: View {
+    let zones: [NearbyRiskZone]
+    let vehicleType: VehicleType
+    @State private var showAllZones = false
+
+    private var visibleZones: [NearbyRiskZone] {
+        showAllZones ? zones : Array(zones.prefix(6))
+    }
+
+    var body: some View {
+        ViimCard {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Label("companion.zones.nearbyTitle", systemImage: "exclamationmark.triangle.fill")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(ViimColors.text)
+                    Spacer(minLength: 0)
+                    ViimChip(titleKey: "companion.zones.radiusChip", style: .neutral)
+                }
+
+                if zones.isEmpty {
+                    Text("companion.zones.noneNearby")
+                        .font(.caption)
+                        .foregroundStyle(ViimColors.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    ForEach(visibleZones) { item in
+                        CompanionZoneRow(item: item)
+                    }
+
+                    if zones.count > 6 {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                showAllZones.toggle()
+                            }
+                        } label: {
+                            Text(
+                                showAllZones
+                                    ? String(localized: "companion.zones.showLess")
+                                    : String.localizedStringWithFormat(
+                                        String(localized: "companion.zones.showAllFormat"),
+                                        zones.count
+                                    )
+                            )
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(ViimColors.blue)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, 2)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct CompanionZoneRow: View {
+    let item: NearbyRiskZone
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .top, spacing: 8) {
+                Circle()
+                    .fill(tintColor)
+                    .frame(width: 8, height: 8)
+                    .padding(.top, 5)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(verbatim: item.zone.title)
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(ViimColors.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 4)
+                        if let dist = item.distanceMeters {
+                            Text(verbatim: formattedDistance(dist))
+                                .font(.caption2.weight(.bold))
+                                .monospacedDigit()
+                                .foregroundStyle(ViimColors.blue)
+                        }
+                        ViimChip(
+                            titleKey: LocalizedStringKey(item.zone.severity.localizedTitleKey),
+                            style: severityChipStyle
+                        )
+                    }
+
+                    Text(verbatim: item.activeTip)
+                        .font(.caption)
+                        .foregroundStyle(ViimColors.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Divider()
+                .padding(.leading, 16)
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func formattedDistance(_ meters: Double) -> String {
+        if meters < 1000 {
+            return String.localizedStringWithFormat(
+                String(localized: "companion.zones.distanceMetersFormat"),
+                meters
+            )
+        }
+        return String.localizedStringWithFormat(
+            String(localized: "companion.zones.distanceKmFormat"),
+            meters / 1000.0
+        )
+    }
+
+    private var tintColor: Color {
+        switch item.zone.severity {
+        case .critical: return ViimColors.red
+        case .high: return ViimColors.warningText
+        case .medium: return ViimColors.blue
+        }
+    }
+
+    private var severityChipStyle: ViimChip.Style {
+        switch item.zone.severity {
+        case .critical: return .danger
+        case .high: return .warning
+        case .medium: return .neutral
+        }
     }
 }

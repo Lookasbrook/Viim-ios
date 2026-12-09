@@ -333,7 +333,8 @@ enum VehicleFuelCatalog {
         fuelProfile: VehicleFuelProfile?,
         dynamics: DrivingDynamics? = nil,
         tripDurationSec: TimeInterval? = nil,
-        elevationProfile: ElevationProfile? = nil
+        elevationProfile: ElevationProfile? = nil,
+        calibrationBaselineMultiplier: Double? = nil
     ) -> FuelConsumptionEstimate? {
         guard let fuelProfile,
               distanceKm.isFinite,
@@ -411,10 +412,15 @@ enum VehicleFuelCatalog {
 
         let dynamicsMultiplier: Double
         if fuelProfile.referenceResolution == .calibratedFullTank {
-            // Les pleins mesurent deja le comportement et les conditions reels
-            // sur plusieurs intervalles. Sans modele relatif a cette baseline,
-            // reappliquer des facteurs absolus compterait ces effets deux fois.
-            dynamicsMultiplier = 1
+            if let matchingDynamics,
+               let baselineFactor = calibrationBaselineMultiplier,
+               baselineFactor.isFinite, baselineFactor > 0 {
+                // Modulation relative centree sur la baseline utilisateur des pleins :
+                // reflete les variations trajet-par-trajet sans double comptage.
+                dynamicsMultiplier = min(1.35, max(0.75, matchingDynamics.fuelConsumptionMultiplier / baselineFactor))
+            } else {
+                dynamicsMultiplier = 1
+            }
         } else if officialCycleReference != nil, let matchingDynamics {
             dynamicsMultiplier = matchingDynamics.drivingBehaviorFuelConsumptionMultiplier
         } else {

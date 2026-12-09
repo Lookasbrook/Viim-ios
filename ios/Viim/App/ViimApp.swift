@@ -17,6 +17,10 @@ struct ViimApp: App {
     @StateObject private var tripRecorder: TripRecorder
     @StateObject private var tripDetectionCoordinator: TripDetectionCoordinator
     @StateObject private var collisionCalibrationReviewStore: CollisionCalibrationReviewStore
+    @StateObject private var vehicleModeDetector: VehicleModeConsistencyDetector
+    @StateObject private var roadCompanionEngine: RoadCompanionEngine
+    @StateObject private var roadConditionsEngine: RoadConditionsEngine
+    @StateObject private var autoFuelPriceService: AutoFuelPriceService
 
     init() {
         ViimDiagnostics.logBuildIdentity()
@@ -90,11 +94,16 @@ struct ViimApp: App {
                 }
             }
         )
+        let vehicleModeDetector = VehicleModeConsistencyDetector()
+        let roadCompanionEngine = RoadCompanionEngine()
+        let roadConditionsEngine = RoadConditionsEngine()
+        let autoFuelPriceService = AutoFuelPriceService(onboardingStore: onboardingStore)
         let collisionShadowJournal = CollisionShadowJournal()
         let collisionShadowCoverageJournal = CollisionShadowCoverageJournal()
         let collisionShadowMonitor = CollisionShadowMonitor(
             journal: collisionShadowJournal,
-            coverageJournal: collisionShadowCoverageJournal
+            coverageJournal: collisionShadowCoverageJournal,
+            vehicleModeDetector: vehicleModeDetector
         )
         let collisionCalibrationReviewStore = CollisionCalibrationReviewStore(
             candidateJournal: collisionShadowJournal,
@@ -111,12 +120,18 @@ struct ViimApp: App {
             // Un lancement de fond peut ne jamais creer de vue. Le type de
             // vehicule doit donc etre connu avant toute activation capteur.
             collisionShadowMonitor.configure(vehicleType: profile.vehicleType)
+            vehicleModeDetector.configure(declaredVehicle: profile.vehicleType)
+            roadCompanionEngine.configure(vehicleType: profile.vehicleType)
         }
         let tripDetectionCoordinator = TripDetectionCoordinator(
             locationService: locationService,
             motionActivityService: motionActivityService,
             tripRecorder: tripRecorder,
-            collisionShadowMonitor: collisionShadowMonitor
+            collisionShadowMonitor: collisionShadowMonitor,
+            vehicleModeDetector: vehicleModeDetector,
+            roadCompanionEngine: roadCompanionEngine,
+            roadConditionsEngine: roadConditionsEngine,
+            autoFuelPriceService: autoFuelPriceService
         )
 
         // Cablage headless : quand iOS relance l'app en arriere-plan (reveil
@@ -147,6 +162,10 @@ struct ViimApp: App {
         _collisionCalibrationReviewStore = StateObject(
             wrappedValue: collisionCalibrationReviewStore
         )
+        _vehicleModeDetector = StateObject(wrappedValue: vehicleModeDetector)
+        _roadCompanionEngine = StateObject(wrappedValue: roadCompanionEngine)
+        _roadConditionsEngine = StateObject(wrappedValue: roadConditionsEngine)
+        _autoFuelPriceService = StateObject(wrappedValue: autoFuelPriceService)
     }
 
     var body: some Scene {
@@ -160,6 +179,10 @@ struct ViimApp: App {
                 .environmentObject(tripRecorder)
                 .environmentObject(tripDetectionCoordinator)
                 .environmentObject(collisionCalibrationReviewStore)
+                .environmentObject(vehicleModeDetector)
+                .environmentObject(roadCompanionEngine)
+                .environmentObject(roadConditionsEngine)
+                .environmentObject(autoFuelPriceService)
                 .environment(\.managedObjectContext, persistenceController.container.viewContext)
                 // La charte Viim est une palette claire fixe (cartes blanches,
                 // fonds clairs). Sans ce verrou, iOS applique des barres et
@@ -203,13 +226,22 @@ private struct AppLaunchView: View {
         .onChange(of: scenePhase) { phase in
             ViimDiagnostics.log("app.scene phase=\(String(describing: phase)) lowPower=\(ProcessInfo.processInfo.isLowPowerModeEnabled)")
             guard persistenceRecoveryState == nil,
-                  phase == .active,
                   onboardingStore.isCompleted else {
                 return
             }
-            locationService.prepareForForegroundUse()
-            protectionReadinessService.refreshEmergencyContacts()
-            protectionReadinessService.refreshCollectionHealth()
+            switch phase {
+            case .active:
+                tripDetectionCoordinator.handleScenePhaseChanged(isBackground: false)
+                locationService.prepareForForegroundUse()
+                protectionReadinessService.refreshEmergencyContacts()
+                protectionReadinessService.refreshCollectionHealth()
+            case .background:
+                tripDetectionCoordinator.handleScenePhaseChanged(isBackground: true)
+            case .inactive:
+                break
+            @unknown default:
+                break
+            }
         }
         .onChange(of: onboardingStore.isCompleted) { isCompleted in
             guard persistenceRecoveryState == nil, isCompleted else { return }
@@ -324,6 +356,13 @@ final class TripDetectionCoordinator: ObservableObject {
     private let motionActivityService: MotionActivityService
     private let tripRecorder: TripRecorder
     private let collisionShadowMonitor: CollisionShadowMonitor
+    private let vehicleModeDetector: VehicleModeConsistencyDetector?
+    private let roadCompanionEngine: RoadCompanionEngine?
+    private let roadConditionsEngine: RoadConditionsEngine?
+    private let autoFuelPriceService: AutoFuelPriceService?
+    private var currentVehicleType: VehicleType = .voiture
+    private var lastActiveTripID: UUID?
+    private var isAppInForeground = true
     private var stationaryFinalizationTask: Task<Void, Never>?
     private var cancellables = Set<AnyCancellable>()
 
@@ -331,12 +370,20 @@ final class TripDetectionCoordinator: ObservableObject {
         locationService: LocationService,
         motionActivityService: MotionActivityService,
         tripRecorder: TripRecorder,
-        collisionShadowMonitor: CollisionShadowMonitor = CollisionShadowMonitor()
+        collisionShadowMonitor: CollisionShadowMonitor = CollisionShadowMonitor(),
+        vehicleModeDetector: VehicleModeConsistencyDetector? = nil,
+        roadCompanionEngine: RoadCompanionEngine? = nil,
+        roadConditionsEngine: RoadConditionsEngine? = nil,
+        autoFuelPriceService: AutoFuelPriceService? = nil
     ) {
         self.locationService = locationService
         self.motionActivityService = motionActivityService
         self.tripRecorder = tripRecorder
         self.collisionShadowMonitor = collisionShadowMonitor
+        self.vehicleModeDetector = vehicleModeDetector
+        self.roadCompanionEngine = roadCompanionEngine
+        self.roadConditionsEngine = roadConditionsEngine
+        self.autoFuelPriceService = autoFuelPriceService
 
         motionActivityService.$phase
             .removeDuplicates()
@@ -348,8 +395,19 @@ final class TripDetectionCoordinator: ObservableObject {
             .store(in: &cancellables)
 
         locationService.$latestLocation
-            .sink { [weak collisionShadowMonitor] location in
+            .sink { [weak self, weak collisionShadowMonitor, weak roadCompanionEngine, weak roadConditionsEngine, weak autoFuelPriceService, weak locationService] location in
                 collisionShadowMonitor?.updateLocation(location)
+                let vehicleType = self?.currentVehicleType ?? .voiture
+                let inTrip = locationService?.tripPhase == .active
+                Task { @MainActor in
+                    roadCompanionEngine?.evaluate(location: location, vehicleType: vehicleType)
+                    roadConditionsEngine?.refreshIfNeeded(
+                        location: location,
+                        vehicleType: vehicleType,
+                        isInActiveTrip: inTrip
+                    )
+                    autoFuelPriceService?.synchronizeIfNeeded(location: location)
+                }
             }
             .store(in: &cancellables)
 
@@ -360,8 +418,17 @@ final class TripDetectionCoordinator: ObservableObject {
                 }
             }
             .removeDuplicates()
-            .sink { [weak collisionShadowMonitor] context in
+            .sink { [weak self, weak collisionShadowMonitor, weak roadCompanionEngine, weak roadConditionsEngine] context in
                 collisionShadowMonitor?.setActiveTrip(context: context)
+                if let newID = context?.id, newID != self?.lastActiveTripID {
+                    self?.lastActiveTripID = newID
+                    Task { @MainActor in
+                        roadCompanionEngine?.resetTripBudget()
+                        roadConditionsEngine?.resetTripCooldowns()
+                    }
+                } else if context == nil {
+                    self?.lastActiveTripID = nil
+                }
             }
             .store(in: &cancellables)
 
@@ -374,10 +441,22 @@ final class TripDetectionCoordinator: ObservableObject {
     }
 
     func configure(profile: UserProfile, fuelSettings: FuelSettings) {
+        currentVehicleType = profile.vehicleType
         tripRecorder.configure(profile: profile, fuelSettings: fuelSettings)
         tripRecorder.observe(locationService: locationService)
         locationService.configure(vehicleType: profile.vehicleType)
         collisionShadowMonitor.configure(vehicleType: profile.vehicleType)
+        vehicleModeDetector?.configure(declaredVehicle: profile.vehicleType)
+        Task { @MainActor in
+            roadCompanionEngine?.configure(vehicleType: profile.vehicleType)
+            roadCompanionEngine?.evaluate(location: locationService.latestLocation, vehicleType: profile.vehicleType)
+            roadConditionsEngine?.refreshIfNeeded(
+                location: locationService.latestLocation,
+                vehicleType: profile.vehicleType,
+                isInActiveTrip: locationService.tripPhase == .active
+            )
+            autoFuelPriceService?.synchronizeIfNeeded(location: locationService.latestLocation)
+        }
         collisionShadowMonitor.updateLocation(locationService.latestLocation)
         collisionShadowMonitor.setLocationCollectionActive(locationService.isMonitoring)
         collisionShadowMonitor.setActiveTrip(
@@ -388,6 +467,21 @@ final class TripDetectionCoordinator: ObservableObject {
         locationService.prepareForForegroundUse()
         motionActivityService.startAutoDetection(vehicleType: profile.vehicleType)
         reconcileAutomaticTracking()
+    }
+
+    func handleScenePhaseChanged(isBackground: Bool) {
+        isAppInForeground = !isBackground
+        locationService.handleScenePhaseChanged(isBackground: isBackground)
+        if isBackground {
+            if !locationService.canTrackInBackground {
+                stationaryFinalizationTask?.cancel()
+                stationaryFinalizationTask = nil
+                motionActivityService.stopAutoDetection()
+            }
+        } else {
+            motionActivityService.startAutoDetection(vehicleType: currentVehicleType)
+            reconcileAutomaticTracking()
+        }
     }
 
     func stop() {
@@ -401,16 +495,24 @@ final class TripDetectionCoordinator: ObservableObject {
     private func reconcileAutomaticTracking() {
         ViimDiagnostics.log("motion.phase \(motionActivityService.phase)")
 
-        // CoreMotion indisponible ou refuse : bascule sur la detection GPS
-        // pure. Le demarrage de trajet (10 km/h soutenus 30 s) et le failsafe
-        // d'inactivite de LocationService gerent seuls le cycle marche/arret.
+        guard isAppInForeground || locationService.canTrackInBackground else {
+            return
+        }
+
+        // CoreMotion indisponible ou refuse : en arriere-plan sous Toujours,
+        // rester en ecoute passive (changements significatifs + zone de depart)
+        // pour eviter un GPS continu a l'arret. Premier plan : suivi actif.
         if motionActivityService.phase == .unavailable {
             stationaryFinalizationTask?.cancel()
             stationaryFinalizationTask = nil
 
-            if !locationService.isMonitoring {
-                ViimDiagnostics.log("motion.unavailable.gpsFallback")
-                locationService.startMonitoring()
+            if isAppInForeground {
+                if !locationService.isMonitoring {
+                    ViimDiagnostics.log("motion.unavailable.foregroundGpsFallback")
+                    locationService.startMonitoring()
+                }
+            } else if locationService.canTrackInBackground {
+                locationService.restoreAutomaticTrackingSession()
             }
             return
         }

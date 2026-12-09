@@ -71,7 +71,6 @@ final class LocationServiceTests: XCTestCase {
         XCTAssertFalse(service.isMonitoring)
         XCTAssertFalse(service.isPassiveWakeupMonitoring)
         XCTAssertFalse(service.hasAlwaysServiceSession)
-        XCTAssertFalse(service.hasBackgroundActivitySession)
         XCTAssertFalse(service.isCurrentSpeedFresh)
         XCTAssertNil(service.latestLocation)
         XCTAssertTrue(manager.actions.contains(.stopStandard))
@@ -261,16 +260,14 @@ final class LocationServiceTests: XCTestCase {
         let service = LocationService(
             manager: manager,
             backgroundRefreshStatusProvider: { .available },
-            backgroundActivitySessionFactory: { NSObject() },
             alwaysServiceSessionFactory: { NSObject() }
         )
 
         service.prepareForForegroundUse()
         XCTAssertEqual(service.collectionReadiness, .ready)
-        // Le service Always couvre l'arriere-plan : aucune session d'activite,
-        // donc aucune pastille bleue.
         XCTAssertTrue(service.hasAlwaysServiceSession)
-        XCTAssertFalse(service.hasBackgroundActivitySession)
+        XCTAssertFalse(manager.showsBackgroundLocationIndicator)
+        XCTAssertEqual(manager.activityType, .otherNavigation)
 
         manager.authorizationStatus = .denied
 
@@ -282,7 +279,6 @@ final class LocationServiceTests: XCTestCase {
 
         XCTAssertEqual(service.authorizationState, .denied)
         XCTAssertEqual(service.collectionReadiness, .permissionDenied)
-        XCTAssertFalse(service.hasBackgroundActivitySession)
         XCTAssertFalse(service.hasAlwaysServiceSession)
         XCTAssertFalse(service.isPassiveWakeupMonitoring)
         XCTAssertFalse(manager.allowsBackgroundLocationUpdates)
@@ -293,7 +289,6 @@ final class LocationServiceTests: XCTestCase {
         let service = LocationService(
             manager: manager,
             backgroundRefreshStatusProvider: { .available },
-            backgroundActivitySessionFactory: { NSObject() },
             alwaysServiceSessionFactory: { NSObject() }
         )
 
@@ -311,7 +306,6 @@ final class LocationServiceTests: XCTestCase {
         XCTAssertEqual(service.authorizationState, .authorizedWhenInUse)
         XCTAssertEqual(service.collectionReadiness, .foregroundOnly)
         XCTAssertFalse(service.isMonitoring)
-        XCTAssertFalse(service.hasBackgroundActivitySession)
         XCTAssertFalse(service.hasAlwaysServiceSession)
         XCTAssertFalse(service.isPassiveWakeupMonitoring)
         XCTAssertFalse(manager.allowsBackgroundLocationUpdates)
@@ -323,19 +317,16 @@ final class LocationServiceTests: XCTestCase {
         let service = LocationService(
             manager: manager,
             backgroundRefreshStatusProvider: { .available },
-            backgroundActivitySessionFactory: { NSObject() },
             alwaysServiceSessionFactory: { NSObject() }
         )
 
         service.prepareForForegroundUse()
-        XCTAssertFalse(service.hasBackgroundActivitySession)
         XCTAssertTrue(service.hasAlwaysServiceSession)
 
         manager.authorizationStatus = .authorizedWhenInUse
         service.locationManagerDidChangeAuthorization(CLLocationManager())
 
         XCTAssertEqual(service.collectionReadiness, .foregroundOnly)
-        XCTAssertFalse(service.hasBackgroundActivitySession)
         XCTAssertFalse(service.hasAlwaysServiceSession)
         XCTAssertFalse(service.isPassiveWakeupMonitoring)
         XCTAssertFalse(manager.allowsBackgroundLocationUpdates)
@@ -974,14 +965,14 @@ final class LocationServiceTests: XCTestCase {
 
     func testAlwaysServiceSessionCoversBackgroundWithoutIndicatorAcrossIdleStops() {
         let manager = LocationManagerSpy(authorizationStatus: .authorizedAlways)
-        var visualSessionCreationCount = 0
         var alwaysSessionCreationCount = 0
+        let suiteName = "LocationServiceTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
         let service = LocationService(
             manager: manager,
-            backgroundActivitySessionFactory: {
-                visualSessionCreationCount += 1
-                return NSObject()
-            },
+            userDefaults: defaults,
             alwaysServiceSessionFactory: {
                 alwaysSessionCreationCount += 1
                 return NSObject()
@@ -990,15 +981,11 @@ final class LocationServiceTests: XCTestCase {
 
         service.prepareForForegroundUse()
 
-        // Sous Always, la continuite arriere-plan passe par CLServiceSession
-        // (.always) + changements significatifs. CLBackgroundActivitySession et
-        // sa pastille bleue ne sont jamais ouvertes.
         XCTAssertEqual(alwaysSessionCreationCount, 1)
-        XCTAssertEqual(visualSessionCreationCount, 0)
         XCTAssertTrue(service.hasAlwaysServiceSession)
-        XCTAssertFalse(service.hasBackgroundActivitySession)
         XCTAssertTrue(manager.allowsBackgroundLocationUpdates)
         XCTAssertFalse(manager.showsBackgroundLocationIndicator)
+        XCTAssertEqual(manager.activityType, .otherNavigation)
         XCTAssertEqual(manager.actions, [.startSignificant])
 
         manager.actions.removeAll()
@@ -1006,8 +993,6 @@ final class LocationServiceTests: XCTestCase {
 
         XCTAssertEqual(manager.actions, [.startStandard])
         XCTAssertTrue(service.isPassiveWakeupMonitoring)
-        XCTAssertEqual(visualSessionCreationCount, 0)
-        XCTAssertFalse(service.hasBackgroundActivitySession)
 
         manager.actions.removeAll()
         service.stopMonitoring()
@@ -1015,63 +1000,57 @@ final class LocationServiceTests: XCTestCase {
         XCTAssertEqual(manager.actions, [.stopStandard])
         XCTAssertTrue(service.isPassiveWakeupMonitoring)
         XCTAssertTrue(service.hasAlwaysServiceSession)
-        XCTAssertFalse(service.hasBackgroundActivitySession)
 
         service.stopMonitoring(keepPassiveWakeups: false)
 
         XCTAssertEqual(manager.actions, [.stopStandard, .stopStandard, .stopSignificant])
         XCTAssertFalse(service.hasAlwaysServiceSession)
-        XCTAssertFalse(service.hasBackgroundActivitySession)
     }
 
     func testColdLaunchRestoreRecreatesAlwaysServiceSessionWithoutIndicator() {
         let manager = LocationManagerSpy(authorizationStatus: .authorizedAlways)
-        var visualSessionCreationCount = 0
+        let suiteName = "LocationServiceTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
         let service = LocationService(
             manager: manager,
-            backgroundActivitySessionFactory: {
-                visualSessionCreationCount += 1
-                return NSObject()
-            },
+            userDefaults: defaults,
             alwaysServiceSessionFactory: { NSObject() }
         )
 
         service.restoreAutomaticTrackingSession()
 
-        XCTAssertEqual(visualSessionCreationCount, 0)
-        XCTAssertFalse(service.hasBackgroundActivitySession)
         XCTAssertTrue(service.hasAlwaysServiceSession)
+        XCTAssertFalse(manager.showsBackgroundLocationIndicator)
+        XCTAssertTrue(manager.allowsBackgroundLocationUpdates)
     }
 
     func testGpsSessionSplitCannotDisableAlwaysReliabilitySession() {
         let manager = LocationManagerSpy(authorizationStatus: .authorizedAlways)
-        var visualSessionCreationCount = 0
+        let suiteName = "LocationServiceTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
         let service = LocationService(
             manager: manager,
+            userDefaults: defaults,
             carburantFeatureFlags: CarburantFeatureFlags(
                 gpsSessionSplit: true,
                 physicalFuelModel: false,
                 transitClassifier: false
             ),
-            backgroundActivitySessionFactory: {
-                visualSessionCreationCount += 1
-                return NSObject()
-            },
             alwaysServiceSessionFactory: { NSObject() }
         )
 
         service.prepareForForegroundUse()
 
-        XCTAssertEqual(visualSessionCreationCount, 0)
-        XCTAssertFalse(service.hasBackgroundActivitySession)
         XCTAssertTrue(service.hasAlwaysServiceSession)
         XCTAssertEqual(manager.actions, [.startSignificant])
 
         manager.actions.removeAll()
         service.startMonitoring()
 
-        XCTAssertEqual(visualSessionCreationCount, 0)
-        XCTAssertFalse(service.hasBackgroundActivitySession)
         XCTAssertTrue(service.hasAlwaysServiceSession)
         XCTAssertEqual(manager.actions, [.startStandard])
 
@@ -1079,33 +1058,30 @@ final class LocationServiceTests: XCTestCase {
         service.stopMonitoring()
 
         XCTAssertEqual(manager.actions, [.stopStandard])
-        XCTAssertFalse(service.hasBackgroundActivitySession)
         XCTAssertTrue(service.hasAlwaysServiceSession)
         XCTAssertTrue(service.isPassiveWakeupMonitoring)
     }
 
     func testGpsSessionSplitColdRestoreCreatesReliabilitySessionBeforeWakeup() {
         let manager = LocationManagerSpy(authorizationStatus: .authorizedAlways)
-        var visualSessionCreationCount = 0
+        let suiteName = "LocationServiceTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
         let service = LocationService(
             manager: manager,
+            userDefaults: defaults,
             carburantFeatureFlags: CarburantFeatureFlags(
                 gpsSessionSplit: true,
                 physicalFuelModel: false,
                 transitClassifier: false
             ),
-            backgroundActivitySessionFactory: {
-                visualSessionCreationCount += 1
-                return NSObject()
-            },
             alwaysServiceSessionFactory: { NSObject() }
         )
         let delegateManager = CLLocationManager()
 
         service.restoreAutomaticTrackingSession()
-        XCTAssertEqual(visualSessionCreationCount, 0)
         XCTAssertTrue(service.hasAlwaysServiceSession)
-        XCTAssertFalse(service.hasBackgroundActivitySession)
 
         let wakeup = location(
             latitude: 12.3714,
@@ -1116,65 +1092,67 @@ final class LocationServiceTests: XCTestCase {
         )
         service.locationManager(delegateManager, didUpdateLocations: [wakeup])
 
-        XCTAssertEqual(visualSessionCreationCount, 0)
         XCTAssertTrue(service.hasAlwaysServiceSession)
-        XCTAssertFalse(service.hasBackgroundActivitySession)
         XCTAssertTrue(service.isMonitoring)
         XCTAssertTrue(manager.actions.contains(.startStandard))
     }
 
     func testWhenInUseRestoreDoesNotCreateBackgroundSession() {
         let manager = LocationManagerSpy(authorizationStatus: .authorizedWhenInUse)
-        var visualSessionCreationCount = 0
+        let suiteName = "LocationServiceTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
         let service = LocationService(
             manager: manager,
-            backgroundActivitySessionFactory: {
-                visualSessionCreationCount += 1
-                return NSObject()
-            }
+            userDefaults: defaults,
+            alwaysServiceSessionFactory: { NSObject() }
         )
 
         service.restoreAutomaticTrackingSession()
         service.prepareForForegroundUse()
 
-        XCTAssertEqual(visualSessionCreationCount, 0)
-        XCTAssertFalse(service.hasBackgroundActivitySession)
+        XCTAssertFalse(service.hasAlwaysServiceSession)
+        XCTAssertFalse(manager.allowsBackgroundLocationUpdates)
+        XCTAssertFalse(service.isPassiveWakeupMonitoring)
     }
 
-    func testGrantingAlwaysTearsDownTheIndicatorBackgroundSession() {
+    func testGrantingAlwaysEnablesDiscreteBackgroundServiceWithoutBluePill() {
         let manager = LocationManagerSpy(authorizationStatus: .authorizedWhenInUse)
-        var visualSessionCreationCount = 0
+        let suiteName = "LocationServiceTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
         let service = LocationService(
             manager: manager,
-            backgroundActivitySessionFactory: {
-                visualSessionCreationCount += 1
-                return NSObject()
-            },
+            userDefaults: defaults,
             alwaysServiceSessionFactory: { NSObject() }
         )
 
-        // En When In Use, un trajet actif ouvre la session d'activite (pastille).
         service.prepareForForegroundUse()
         service.startMonitoring()
-        XCTAssertEqual(visualSessionCreationCount, 1)
-        XCTAssertTrue(service.hasBackgroundActivitySession)
         XCTAssertFalse(service.hasAlwaysServiceSession)
+        XCTAssertFalse(manager.allowsBackgroundLocationUpdates)
+        XCTAssertFalse(manager.showsBackgroundLocationIndicator)
 
-        // L'utilisateur accorde « Toujours » : le service Always prend le relais
-        // et la session d'activite (donc la pastille) est fermee.
         manager.authorizationStatus = .authorizedAlways
         service.locationManagerDidChangeAuthorization(CLLocationManager())
 
         XCTAssertTrue(service.hasAlwaysServiceSession)
-        XCTAssertFalse(service.hasBackgroundActivitySession)
+        XCTAssertTrue(manager.allowsBackgroundLocationUpdates)
         XCTAssertFalse(manager.showsBackgroundLocationIndicator)
+        XCTAssertTrue(service.isPassiveWakeupMonitoring)
     }
 
     func testDepartureRegionArmsOnIdleStopAndPromotesOnExit() {
         let manager = LocationManagerSpy(authorizationStatus: .authorizedAlways)
+        let suiteName = "LocationServiceTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
         let service = LocationService(
             manager: manager,
-            backgroundActivitySessionFactory: { NSObject() },
+            userDefaults: defaults,
             alwaysServiceSessionFactory: { NSObject() }
         )
         let delegateManager = CLLocationManager()
@@ -1245,34 +1223,71 @@ final class LocationServiceTests: XCTestCase {
         )
     }
 
-    func testWhenInUseVisualSessionExistsOnlyDuringActiveTracking() {
+    func testWhenInUseTracksOnlyInForegroundAndStopsImmediatelyOnBackground() {
         let manager = LocationManagerSpy(authorizationStatus: .authorizedWhenInUse)
-        var sessionCreationCount = 0
+        let suiteName = "LocationServiceTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
         let service = LocationService(
             manager: manager,
-            backgroundActivitySessionFactory: {
-                sessionCreationCount += 1
-                return NSObject()
-            }
+            userDefaults: defaults,
+            alwaysServiceSessionFactory: { NSObject() }
         )
 
         service.prepareForForegroundUse()
-
-        XCTAssertEqual(sessionCreationCount, 0)
         XCTAssertFalse(manager.allowsBackgroundLocationUpdates)
         XCTAssertFalse(manager.showsBackgroundLocationIndicator)
-        XCTAssertFalse(service.hasBackgroundActivitySession)
+        XCTAssertFalse(service.hasAlwaysServiceSession)
 
         service.startMonitoring()
-
-        XCTAssertEqual(sessionCreationCount, 1)
-        XCTAssertTrue(service.hasBackgroundActivitySession)
+        XCTAssertTrue(service.isMonitoring)
         XCTAssertEqual(manager.actions, [.startStandard])
 
-        service.stopMonitoring()
-
-        XCTAssertFalse(service.hasBackgroundActivitySession)
+        service.handleScenePhaseChanged(isBackground: true)
+        XCTAssertFalse(service.isMonitoring)
+        XCTAssertFalse(service.isPassiveWakeupMonitoring)
         XCTAssertEqual(manager.actions, [.startStandard, .stopStandard])
+    }
+
+    func testForegroundOnlyModeDisablesAllBackgroundSessionsEvenUnderAlways() {
+        let manager = LocationManagerSpy(authorizationStatus: .authorizedAlways)
+        let suiteName = "LocationServiceTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let staleRegion = CLCircularRegion(
+            center: CLLocationCoordinate2D(latitude: 12.3714, longitude: -1.5197),
+            radius: 150,
+            identifier: "viim.departure"
+        )
+        manager.trackedRegions.insert(staleRegion)
+
+        let service = LocationService(
+            manager: manager,
+            userDefaults: defaults,
+            alwaysServiceSessionFactory: { NSObject() }
+        )
+
+        service.prepareForForegroundUse()
+        XCTAssertTrue(service.hasAlwaysServiceSession)
+        XCTAssertTrue(service.isPassiveWakeupMonitoring)
+
+        service.setTrackingMode(.foregroundOnly)
+
+        XCTAssertEqual(service.trackingMode, .foregroundOnly)
+        XCTAssertFalse(service.canTrackInBackground)
+        XCTAssertFalse(service.hasAlwaysServiceSession)
+        XCTAssertFalse(service.isPassiveWakeupMonitoring)
+        XCTAssertFalse(manager.allowsBackgroundLocationUpdates)
+        XCTAssertTrue(manager.actions.contains(.stopSignificant))
+        XCTAssertTrue(manager.actions.contains(.stopRegion("viim.departure")))
+        XCTAssertEqual(service.collectionReadiness, .foregroundOnly)
+
+        service.startMonitoring()
+        XCTAssertTrue(service.isMonitoring)
+        service.handleScenePhaseChanged(isBackground: true)
+        XCTAssertFalse(service.isMonitoring)
     }
 
     func testForegroundUseDoesNotRequestAlwaysWithoutExplicitUserAction() {
@@ -1301,30 +1316,6 @@ final class LocationServiceTests: XCTestCase {
         service.prepareForForegroundUse()
 
         XCTAssertEqual(manager.requestAlwaysCallCount, 0)
-    }
-
-    func testIdleTeardownKeepsBackgroundSessionUnderAlwaysWithoutPassiveWakeup() {
-        XCTAssertFalse(
-            LocationService.shouldEndIdleBackgroundActivitySession(
-                authorization: .authorizedAlways
-            )
-        )
-    }
-
-    func testIdleTeardownKeepsBackgroundSessionWhenPassiveWakeupWasOnlyRequested() {
-        XCTAssertFalse(
-            LocationService.shouldEndIdleBackgroundActivitySession(
-                authorization: .authorizedAlways
-            )
-        )
-    }
-
-    func testIdleTeardownReleasesBackgroundSessionUnderWhenInUse() {
-        XCTAssertTrue(
-            LocationService.shouldEndIdleBackgroundActivitySession(
-                authorization: .authorizedWhenInUse
-            )
-        )
     }
 
     func testCandidateExpiresOnlyAfterFullRecoveryWindow() {
@@ -1415,6 +1406,8 @@ private final class LocationManagerSpy: LocationManaging {
     var activityType: CLActivityType = .other
     var desiredAccuracy: CLLocationAccuracy = kCLLocationAccuracyBest
     var distanceFilter: CLLocationDistance = kCLDistanceFilterNone
+    var trackedRegions: Set<CLRegion> = []
+    var monitoredRegions: Set<CLRegion> { trackedRegions }
     var actions: [Action] = []
     var requestWhenInUseCallCount = 0
     var requestAlwaysCallCount = 0
@@ -1430,8 +1423,14 @@ private final class LocationManagerSpy: LocationManaging {
     func stopUpdatingLocation() { actions.append(.stopStandard) }
     func startMonitoringSignificantLocationChanges() { actions.append(.startSignificant) }
     func stopMonitoringSignificantLocationChanges() { actions.append(.stopSignificant) }
-    func startMonitoring(for region: CLRegion) { actions.append(.startRegion(region.identifier)) }
-    func stopMonitoring(for region: CLRegion) { actions.append(.stopRegion(region.identifier)) }
+    func startMonitoring(for region: CLRegion) {
+        trackedRegions.insert(region)
+        actions.append(.startRegion(region.identifier))
+    }
+    func stopMonitoring(for region: CLRegion) {
+        trackedRegions.remove(region)
+        actions.append(.stopRegion(region.identifier))
+    }
 }
 
 @MainActor

@@ -1,0 +1,998 @@
+{
+  "exp1_gps_dynamics_fuel": {
+    "best_params_by_vehicle": {
+      "moto": {
+        "q_accel": 0.5,
+        "chi2_pos_gate": 9.21,
+        "q_speed_jerk": 1.4,
+        "chi2_speed_gate": 9.0,
+        "dyn_acc_thresh": 1.5,
+        "dyn_brk_thresh": -1.8,
+        "dyn_z_unc": 0.0,
+        "dyn_min_sec": 0.5
+      },
+      "voiture": {
+        "q_accel": 0.9,
+        "chi2_pos_gate": 9.21,
+        "q_speed_jerk": 1.4,
+        "chi2_speed_gate": 9.0,
+        "dyn_acc_thresh": 1.2,
+        "dyn_brk_thresh": -2.6,
+        "dyn_z_unc": 0.0,
+        "dyn_min_sec": 1.2
+      },
+      "velo": {
+        "q_accel": 0.5,
+        "chi2_pos_gate": 9.21,
+        "q_speed_jerk": 1.4,
+        "chi2_speed_gate": 13.0,
+        "dyn_acc_thresh": 1.1,
+        "dyn_brk_thresh": -1.8,
+        "dyn_z_unc": 0.0,
+        "dyn_min_sec": 0.5
+      }
+    },
+    "synthetic_holdout_eval": {
+      "moto": {
+        "n_trips": 100,
+        "baseline_distance_mape_pct": 23.831,
+        "vnext_distance_mape_pct": 0.486,
+        "baseline_distance_p95_err_pct": 98.617,
+        "vnext_distance_p95_err_pct": 1.534,
+        "baseline_max_speed_mae_kmh": 30.965,
+        "vnext_max_speed_mae_kmh": 2.344,
+        "baseline_max_speed_p95_err_kmh": 105.197,
+        "vnext_max_speed_p95_err_kmh": 5.611,
+        "baseline_events": {
+          "precision": 0.1573,
+          "recall": 0.9439,
+          "f1": 0.2696,
+          "fp": 2706,
+          "fn": 30
+        },
+        "vnext_events": {
+          "precision": 0.7615,
+          "recall": 0.9009,
+          "f1": 0.8253,
+          "fp": 151,
+          "fn": 53
+        },
+        "baseline_elev_gain_mape_pct": 43.76,
+        "vnext_elev_gain_mape_pct": 39.22
+      },
+      "voiture": {
+        "n_trips": 100,
+        "baseline_distance_mape_pct": 28.901,
+        "vnext_distance_mape_pct": 0.289,
+        "baseline_distance_p95_err_pct": 143.152,
+        "vnext_distance_p95_err_pct": 0.901,
+        "baseline_max_speed_mae_kmh": 101.5,
+        "vnext_max_speed_mae_kmh": 2.784,
+        "baseline_max_speed_p95_err_kmh": 177.32,
+        "vnext_max_speed_p95_err_kmh": 6.483,
+        "baseline_events": {
+          "precision": 0.111,
+          "recall": 0.9622,
+          "f1": 0.199,
+          "fp": 4687,
+          "fn": 23
+        },
+        "vnext_events": {
+          "precision": 0.8336,
+          "recall": 0.8487,
+          "f1": 0.8411,
+          "fp": 103,
+          "fn": 92
+        },
+        "baseline_elev_gain_mape_pct": 52.44,
+        "vnext_elev_gain_mape_pct": 46.69
+      },
+      "velo": {
+        "n_trips": 100,
+        "baseline_distance_mape_pct": 73.439,
+        "vnext_distance_mape_pct": 0.868,
+        "baseline_distance_p95_err_pct": 218.178,
+        "vnext_distance_p95_err_pct": 2.78,
+        "baseline_max_speed_mae_kmh": 20.65,
+        "vnext_max_speed_mae_kmh": 4.754,
+        "baseline_max_speed_p95_err_kmh": 44.869,
+        "vnext_max_speed_p95_err_kmh": 20.338,
+        "baseline_events": {
+          "precision": 0.0653,
+          "recall": 0.8151,
+          "f1": 0.121,
+          "fp": 5237,
+          "fn": 83
+        },
+        "vnext_events": {
+          "precision": 0.7271,
+          "recall": 0.7416,
+          "f1": 0.7343,
+          "fp": 125,
+          "fn": 116
+        },
+        "baseline_elev_gain_mape_pct": 115.15,
+        "vnext_elev_gain_mape_pct": 119.88
+      }
+    },
+    "real_trips_comparison": [
+      {
+        "trip_index": 1,
+        "point_count": 53,
+        "stored_distance_km": 7.92,
+        "baseline_distance_km": 7.917,
+        "vnext_distance_km": 7.917,
+        "stored_max_speed_kmh": 55.8,
+        "vnext_max_speed_kmh": 55.7,
+        "rejected_pos_outliers": 0,
+        "rejected_speed_outliers": 0,
+        "baseline_hard_events": null,
+        "vnext_hard_events": null,
+        "baseline_acc_rms": null,
+        "vnext_acc_rms": null
+      },
+      {
+        "trip_index": 2,
+        "point_count": 2274,
+        "stored_distance_km": 13.522,
+        "baseline_distance_km": 13.508,
+        "vnext_distance_km": 13.451,
+        "stored_max_speed_kmh": 186.1,
+        "vnext_max_speed_kmh": 95.2,
+        "rejected_pos_outliers": 71,
+        "rejected_speed_outliers": 3,
+        "baseline_hard_events": 17,
+        "vnext_hard_events": 15,
+        "baseline_acc_rms": 1.922,
+        "vnext_acc_rms": 0.583
+      },
+      {
+        "trip_index": 3,
+        "point_count": 2805,
+        "stored_distance_km": 13.382,
+        "baseline_distance_km": 13.377,
+        "vnext_distance_km": 13.146,
+        "stored_max_speed_kmh": 90.8,
+        "vnext_max_speed_kmh": 90.8,
+        "rejected_pos_outliers": 51,
+        "rejected_speed_outliers": 0,
+        "baseline_hard_events": 25,
+        "vnext_hard_events": 22,
+        "baseline_acc_rms": 0.791,
+        "vnext_acc_rms": 0.438
+      },
+      {
+        "trip_index": 4,
+        "point_count": 1251,
+        "stored_distance_km": 3.914,
+        "baseline_distance_km": 3.91,
+        "vnext_distance_km": 3.8,
+        "stored_max_speed_kmh": 50.2,
+        "vnext_max_speed_kmh": 50.0,
+        "rejected_pos_outliers": 17,
+        "rejected_speed_outliers": 0,
+        "baseline_hard_events": 2,
+        "vnext_hard_events": 6,
+        "baseline_acc_rms": 0.609,
+        "vnext_acc_rms": 0.367
+      },
+      {
+        "trip_index": 5,
+        "point_count": 15,
+        "stored_distance_km": 4.33,
+        "baseline_distance_km": 4.33,
+        "vnext_distance_km": 4.333,
+        "stored_max_speed_kmh": 28.3,
+        "vnext_max_speed_kmh": 27.0,
+        "rejected_pos_outliers": 0,
+        "rejected_speed_outliers": 0,
+        "baseline_hard_events": null,
+        "vnext_hard_events": null,
+        "baseline_acc_rms": null,
+        "vnext_acc_rms": null
+      },
+      {
+        "trip_index": 6,
+        "point_count": 32,
+        "stored_distance_km": 1.992,
+        "baseline_distance_km": 1.99,
+        "vnext_distance_km": 1.998,
+        "stored_max_speed_kmh": 49.4,
+        "vnext_max_speed_kmh": 49.4,
+        "rejected_pos_outliers": 0,
+        "rejected_speed_outliers": 0,
+        "baseline_hard_events": null,
+        "vnext_hard_events": null,
+        "baseline_acc_rms": null,
+        "vnext_acc_rms": null
+      },
+      {
+        "trip_index": 7,
+        "point_count": 8,
+        "stored_distance_km": 0.108,
+        "baseline_distance_km": 0.052,
+        "vnext_distance_km": 0.013,
+        "stored_max_speed_kmh": 0.8,
+        "vnext_max_speed_kmh": 41.4,
+        "rejected_pos_outliers": 0,
+        "rejected_speed_outliers": 0,
+        "baseline_hard_events": null,
+        "vnext_hard_events": null,
+        "baseline_acc_rms": null,
+        "vnext_acc_rms": null
+      },
+      {
+        "trip_index": 8,
+        "point_count": 158,
+        "stored_distance_km": 2.037,
+        "baseline_distance_km": 2.035,
+        "vnext_distance_km": 2.018,
+        "stored_max_speed_kmh": 47.5,
+        "vnext_max_speed_kmh": 47.4,
+        "rejected_pos_outliers": 0,
+        "rejected_speed_outliers": 0,
+        "baseline_hard_events": 0,
+        "vnext_hard_events": 0,
+        "baseline_acc_rms": 0.575,
+        "vnext_acc_rms": 0.394
+      },
+      {
+        "trip_index": 9,
+        "point_count": 45,
+        "stored_distance_km": 8.272,
+        "baseline_distance_km": 8.261,
+        "vnext_distance_km": 8.258,
+        "stored_max_speed_kmh": 59.5,
+        "vnext_max_speed_kmh": 58.9,
+        "rejected_pos_outliers": 0,
+        "rejected_speed_outliers": 0,
+        "baseline_hard_events": null,
+        "vnext_hard_events": null,
+        "baseline_acc_rms": null,
+        "vnext_acc_rms": null
+      },
+      {
+        "trip_index": 10,
+        "point_count": 18,
+        "stored_distance_km": 5.062,
+        "baseline_distance_km": 5.058,
+        "vnext_distance_km": 5.06,
+        "stored_max_speed_kmh": 47.4,
+        "vnext_max_speed_kmh": 47.5,
+        "rejected_pos_outliers": 0,
+        "rejected_speed_outliers": 0,
+        "baseline_hard_events": null,
+        "vnext_hard_events": null,
+        "baseline_acc_rms": null,
+        "vnext_acc_rms": null
+      },
+      {
+        "trip_index": 11,
+        "point_count": 21,
+        "stored_distance_km": 4.382,
+        "baseline_distance_km": 4.382,
+        "vnext_distance_km": 4.378,
+        "stored_max_speed_kmh": 57.5,
+        "vnext_max_speed_kmh": 57.5,
+        "rejected_pos_outliers": 0,
+        "rejected_speed_outliers": 0,
+        "baseline_hard_events": null,
+        "vnext_hard_events": null,
+        "baseline_acc_rms": null,
+        "vnext_acc_rms": null
+      },
+      {
+        "trip_index": 12,
+        "point_count": 20,
+        "stored_distance_km": 4.814,
+        "baseline_distance_km": 4.812,
+        "vnext_distance_km": 4.81,
+        "stored_max_speed_kmh": 55.8,
+        "vnext_max_speed_kmh": 55.7,
+        "rejected_pos_outliers": 0,
+        "rejected_speed_outliers": 0,
+        "baseline_hard_events": null,
+        "vnext_hard_events": null,
+        "baseline_acc_rms": null,
+        "vnext_acc_rms": null
+      },
+      {
+        "trip_index": 13,
+        "point_count": 12,
+        "stored_distance_km": 1.277,
+        "baseline_distance_km": 1.277,
+        "vnext_distance_km": 1.285,
+        "stored_max_speed_kmh": 34.5,
+        "vnext_max_speed_kmh": 34.1,
+        "rejected_pos_outliers": 0,
+        "rejected_speed_outliers": 0,
+        "baseline_hard_events": null,
+        "vnext_hard_events": null,
+        "baseline_acc_rms": null,
+        "vnext_acc_rms": null
+      },
+      {
+        "trip_index": 14,
+        "point_count": 44,
+        "stored_distance_km": 11.013,
+        "baseline_distance_km": 10.999,
+        "vnext_distance_km": 10.984,
+        "stored_max_speed_kmh": 104.8,
+        "vnext_max_speed_kmh": 104.8,
+        "rejected_pos_outliers": 0,
+        "rejected_speed_outliers": 0,
+        "baseline_hard_events": null,
+        "vnext_hard_events": null,
+        "baseline_acc_rms": null,
+        "vnext_acc_rms": null
+      },
+      {
+        "trip_index": 15,
+        "point_count": 20,
+        "stored_distance_km": 4.191,
+        "baseline_distance_km": 4.19,
+        "vnext_distance_km": 4.188,
+        "stored_max_speed_kmh": 45.5,
+        "vnext_max_speed_kmh": 45.5,
+        "rejected_pos_outliers": 0,
+        "rejected_speed_outliers": 0,
+        "baseline_hard_events": null,
+        "vnext_hard_events": null,
+        "baseline_acc_rms": null,
+        "vnext_acc_rms": null
+      }
+    ],
+    "vsp_fuel_curves": {
+      "speeds_kmh": [
+        10.0,
+        15.0,
+        20.0,
+        25.0,
+        30.0,
+        35.0,
+        40.0,
+        45.0,
+        50.0,
+        55.0,
+        60.0,
+        65.0,
+        70.0,
+        75.0,
+        80.0,
+        85.0,
+        90.0,
+        95.0,
+        100.0,
+        105.0,
+        110.0,
+        115.0,
+        120.0,
+        125.0,
+        130.0
+      ],
+      "moto_l_per_100": [
+        2.336,
+        1.782,
+        1.553,
+        1.468,
+        1.463,
+        1.513,
+        1.602,
+        1.722,
+        1.867,
+        2.037,
+        2.229,
+        2.444,
+        2.682,
+        2.944,
+        3.233,
+        3.551,
+        3.904,
+        4.295,
+        4.728,
+        5.21,
+        5.745,
+        6.337,
+        6.993,
+        7.715,
+        8.51
+      ],
+      "car_l_per_100": [
+        13.085,
+        9.463,
+        7.688,
+        6.664,
+        6.022,
+        5.606,
+        5.338,
+        5.172,
+        5.082,
+        5.052,
+        5.072,
+        5.134,
+        5.233,
+        5.369,
+        5.547,
+        5.769,
+        6.037,
+        6.352,
+        6.716,
+        7.132,
+        7.6,
+        8.125,
+        8.709,
+        9.355,
+        10.067
+      ],
+      "moto_factors": [
+        1.596,
+        1.217,
+        1.062,
+        1.003,
+        1.0,
+        1.034,
+        1.095,
+        1.177,
+        1.276,
+        1.392,
+        1.523,
+        1.67,
+        1.833,
+        2.012,
+        2.209,
+        2.427,
+        2.668,
+        2.935,
+        3.231,
+        3.56,
+        3.926,
+        4.331,
+        4.778,
+        5.272,
+        5.815
+      ],
+      "car_factors": [
+        2.59,
+        1.873,
+        1.522,
+        1.319,
+        1.192,
+        1.11,
+        1.056,
+        1.024,
+        1.006,
+        1.0,
+        1.004,
+        1.016,
+        1.036,
+        1.063,
+        1.098,
+        1.142,
+        1.195,
+        1.257,
+        1.329,
+        1.411,
+        1.504,
+        1.608,
+        1.724,
+        1.852,
+        1.992
+      ],
+      "moto_anchors": [
+        [
+          15.0,
+          1.217
+        ],
+        [
+          25.0,
+          1.003
+        ],
+        [
+          35.0,
+          1.034
+        ],
+        [
+          48.0,
+          1.236
+        ],
+        [
+          65.0,
+          1.67
+        ],
+        [
+          85.0,
+          2.427
+        ],
+        [
+          105.0,
+          3.56
+        ]
+      ],
+      "car_anchors": [
+        [
+          15.0,
+          1.873
+        ],
+        [
+          27.5,
+          1.255
+        ],
+        [
+          45.0,
+          1.024
+        ],
+        [
+          72.5,
+          1.049
+        ],
+        [
+          95.0,
+          1.257
+        ],
+        [
+          120.0,
+          1.724
+        ]
+      ],
+      "baseline_anchors": [
+        [
+          15.0,
+          1.2
+        ],
+        [
+          27.5,
+          1.12
+        ],
+        [
+          45.0,
+          1.05
+        ],
+        [
+          72.5,
+          1.0
+        ],
+        [
+          100.0,
+          1.05
+        ],
+        [
+          120.0,
+          1.12
+        ]
+      ]
+    }
+  },
+  "exp2_collision_detection": {
+    "car": {
+      "vehicle_type": "car",
+      "holdout_size": 2000,
+      "baseline_shadowV2": {
+        "threshold": 0.5,
+        "precision": 0.5888,
+        "recall": 0.6683,
+        "f1": 0.6261,
+        "fpr": 0.2,
+        "tp": 401,
+        "fp": 280,
+        "tn": 1120,
+        "fn": 199
+      },
+      "physics_rules_v3": {
+        "threshold": 0.5,
+        "precision": 0.969,
+        "recall": 0.73,
+        "f1": 0.8327,
+        "fpr": 0.01,
+        "tp": 438,
+        "fp": 14,
+        "tn": 1386,
+        "fn": 162
+      },
+      "logistic_regression": {
+        "roc_auc": 1.0,
+        "pr_auc": 1.0,
+        "threshold": 0.5,
+        "precision": 1.0,
+        "recall": 0.9983,
+        "f1": 0.9992,
+        "fpr": 0.0,
+        "tp": 599,
+        "fp": 0,
+        "tn": 1400,
+        "fn": 1
+      },
+      "gbdt_vnext": {
+        "cv_roc_auc_mean": 1.0,
+        "roc_auc": 1.0,
+        "pr_auc": 1.0,
+        "t_review": 0.18,
+        "t_critical": 0.3,
+        "threshold": 0.3,
+        "precision": 0.9967,
+        "recall": 0.9983,
+        "f1": 0.9975,
+        "fpr": 0.0014,
+        "tp": 599,
+        "fp": 2,
+        "tn": 1398,
+        "fn": 1
+      },
+      "gps_dropout_ablation": {
+        "gps_intact_recall_baseline": 0.9525,
+        "gps_intact_recall_vnext": 1.0,
+        "gps_dropout_recall_baseline": 0.0,
+        "gps_dropout_recall_vnext": 0.9944
+      },
+      "subtype_accuracy": {
+        "car_curb_wall": {
+          "count": 97,
+          "is_positive": true,
+          "baseline_accuracy": 0.5052,
+          "vnext_accuracy": 1.0
+        },
+        "car_frontal": {
+          "count": 212,
+          "is_positive": true,
+          "baseline_accuracy": 0.7358,
+          "vnext_accuracy": 1.0
+        },
+        "car_lateral": {
+          "count": 114,
+          "is_positive": true,
+          "baseline_accuracy": 0.6842,
+          "vnext_accuracy": 1.0
+        },
+        "car_rear": {
+          "count": 92,
+          "is_positive": true,
+          "baseline_accuracy": 0.6739,
+          "vnext_accuracy": 1.0
+        },
+        "car_rollover": {
+          "count": 85,
+          "is_positive": true,
+          "baseline_accuracy": 0.6588,
+          "vnext_accuracy": 0.9882
+        },
+        "hard_braking": {
+          "count": 208,
+          "is_positive": false,
+          "baseline_accuracy": 1.0,
+          "vnext_accuracy": 1.0
+        },
+        "laterite_vibration": {
+          "count": 75,
+          "is_positive": false,
+          "baseline_accuracy": 1.0,
+          "vnext_accuracy": 1.0
+        },
+        "phone_drop": {
+          "count": 257,
+          "is_positive": false,
+          "baseline_accuracy": 0.9767,
+          "vnext_accuracy": 1.0
+        },
+        "pocket_slam": {
+          "count": 144,
+          "is_positive": false,
+          "baseline_accuracy": 1.0,
+          "vnext_accuracy": 0.9861
+        },
+        "pothole_fast": {
+          "count": 213,
+          "is_positive": false,
+          "baseline_accuracy": 1.0,
+          "vnext_accuracy": 1.0
+        },
+        "pothole_plus_braking": {
+          "count": 284,
+          "is_positive": false,
+          "baseline_accuracy": 0.0352,
+          "vnext_accuracy": 1.0
+        },
+        "sharp_turn_slalom": {
+          "count": 53,
+          "is_positive": false,
+          "baseline_accuracy": 1.0,
+          "vnext_accuracy": 1.0
+        },
+        "speed_bump": {
+          "count": 166,
+          "is_positive": false,
+          "baseline_accuracy": 1.0,
+          "vnext_accuracy": 1.0
+        }
+      },
+      "top_10_features": [
+        [
+          "horiz_to_vert_ratio",
+          66
+        ],
+        [
+          "filtered_peak_horiz_g",
+          45
+        ],
+        [
+          "delta_v_imu_150ms",
+          24
+        ],
+        [
+          "gravity_tilt_change_deg",
+          19
+        ],
+        [
+          "peak_vert_g",
+          9
+        ],
+        [
+          "peak_horiz_g",
+          3
+        ],
+        [
+          "pulse_width_2g_ms",
+          3
+        ],
+        [
+          "filtered_peak_total_g",
+          2
+        ],
+        [
+          "slide_energy_g2s",
+          2
+        ],
+        [
+          "peak_gyro_rads",
+          2
+        ]
+      ]
+    },
+    "moto": {
+      "vehicle_type": "moto",
+      "holdout_size": 2000,
+      "baseline_shadowV2": {
+        "threshold": 0.5,
+        "precision": 0.5465,
+        "recall": 0.5783,
+        "f1": 0.5619,
+        "fpr": 0.2057,
+        "tp": 347,
+        "fp": 288,
+        "tn": 1112,
+        "fn": 253
+      },
+      "physics_rules_v3": {
+        "threshold": 0.5,
+        "precision": 0.9526,
+        "recall": 0.905,
+        "f1": 0.9282,
+        "fpr": 0.0193,
+        "tp": 543,
+        "fp": 27,
+        "tn": 1373,
+        "fn": 57
+      },
+      "logistic_regression": {
+        "roc_auc": 1.0,
+        "pr_auc": 1.0,
+        "threshold": 0.5,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "fpr": 0.0,
+        "tp": 600,
+        "fp": 0,
+        "tn": 1400,
+        "fn": 0
+      },
+      "gbdt_vnext": {
+        "cv_roc_auc_mean": 1.0,
+        "roc_auc": 1.0,
+        "pr_auc": 1.0,
+        "t_review": 0.18,
+        "t_critical": 0.3,
+        "threshold": 0.3,
+        "precision": 0.9983,
+        "recall": 0.9967,
+        "f1": 0.9975,
+        "fpr": 0.0007,
+        "tp": 598,
+        "fp": 1,
+        "tn": 1399,
+        "fn": 2
+      },
+      "gps_dropout_ablation": {
+        "gps_intact_recall_baseline": 0.8422,
+        "gps_intact_recall_vnext": 0.9976,
+        "gps_dropout_recall_baseline": 0.0,
+        "gps_dropout_recall_vnext": 0.9947
+      },
+      "subtype_accuracy": {
+        "hard_braking": {
+          "count": 193,
+          "is_positive": false,
+          "baseline_accuracy": 1.0,
+          "vnext_accuracy": 1.0
+        },
+        "laterite_vibration": {
+          "count": 103,
+          "is_positive": false,
+          "baseline_accuracy": 1.0,
+          "vnext_accuracy": 1.0
+        },
+        "moto_frontal": {
+          "count": 189,
+          "is_positive": true,
+          "baseline_accuracy": 0.6667,
+          "vnext_accuracy": 1.0
+        },
+        "moto_highside": {
+          "count": 138,
+          "is_positive": true,
+          "baseline_accuracy": 0.6812,
+          "vnext_accuracy": 1.0
+        },
+        "moto_lateral": {
+          "count": 76,
+          "is_positive": true,
+          "baseline_accuracy": 0.75,
+          "vnext_accuracy": 1.0
+        },
+        "moto_lowside": {
+          "count": 197,
+          "is_positive": true,
+          "baseline_accuracy": 0.3553,
+          "vnext_accuracy": 0.9898
+        },
+        "phone_drop": {
+          "count": 240,
+          "is_positive": false,
+          "baseline_accuracy": 0.9792,
+          "vnext_accuracy": 0.9958
+        },
+        "pocket_slam": {
+          "count": 158,
+          "is_positive": false,
+          "baseline_accuracy": 1.0,
+          "vnext_accuracy": 1.0
+        },
+        "pothole_fast": {
+          "count": 206,
+          "is_positive": false,
+          "baseline_accuracy": 1.0,
+          "vnext_accuracy": 1.0
+        },
+        "pothole_plus_braking": {
+          "count": 296,
+          "is_positive": false,
+          "baseline_accuracy": 0.0439,
+          "vnext_accuracy": 1.0
+        },
+        "sharp_turn_slalom": {
+          "count": 63,
+          "is_positive": false,
+          "baseline_accuracy": 1.0,
+          "vnext_accuracy": 1.0
+        },
+        "speed_bump": {
+          "count": 141,
+          "is_positive": false,
+          "baseline_accuracy": 1.0,
+          "vnext_accuracy": 1.0
+        }
+      },
+      "top_10_features": [
+        [
+          "gravity_tilt_change_deg",
+          37
+        ],
+        [
+          "post_speed_kmh",
+          23
+        ],
+        [
+          "pulse_width_3g_ms",
+          18
+        ],
+        [
+          "slide_energy_g2s",
+          14
+        ],
+        [
+          "post_stillness_acc_rms",
+          14
+        ],
+        [
+          "post_to_pre_motion_ratio",
+          14
+        ],
+        [
+          "pre_speed_kmh",
+          11
+        ],
+        [
+          "post_stillness_gyro_rms",
+          10
+        ],
+        [
+          "speed_loss_ratio",
+          10
+        ],
+        [
+          "filtered_peak_horiz_g",
+          9
+        ]
+      ]
+    }
+  },
+  "exp3_vehicle_mode": {
+    "macro_f1": 0.9992,
+    "high_conf_threshold": 0.85,
+    "high_conf_accuracy": 1.0,
+    "high_conf_coverage": 0.9992,
+    "confusion_matrix": [
+      [
+        296,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        294,
+        0,
+        0
+      ],
+      [
+        0,
+        1,
+        316,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        293
+      ]
+    ],
+    "classification_report": {
+      "moto": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 296.0
+      },
+      "voiture": {
+        "precision": 0.9966101694915255,
+        "recall": 1.0,
+        "f1-score": 0.99830220713073,
+        "support": 294.0
+      },
+      "velo": {
+        "precision": 1.0,
+        "recall": 0.9968454258675079,
+        "f1-score": 0.9984202211690363,
+        "support": 317.0
+      },
+      "pieton": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 293.0
+      },
+      "accuracy": 0.9991666666666666,
+      "macro avg": {
+        "precision": 0.9991525423728813,
+        "recall": 0.999211356466877,
+        "f1-score": 0.9991806070749416,
+        "support": 1200.0
+      },
+      "weighted avg": {
+        "precision": 0.9991694915254237,
+        "recall": 0.9991666666666666,
+        "f1-score": 0.9991667158391825,
+        "support": 1200.0
+      }
+    }
+  }
+}
