@@ -237,9 +237,11 @@ final class RoadConditionsEngine: ObservableObject {
                 self.lastFailureDate = nil
                 self.lastFetchCoordinate = CLLocationCoordinate2D(latitude: lat, longitude: lon)
                 self.lastSnapshot = snapshot
+                // Relevé trop ancien (cache serveur, horloge) : il n'est pas présenté comme actuel.
+                let usable = self.freshSnapshot(near: location, now: now)
                 let evaluated = Self.evaluate(
                     pack: self.pack,
-                    snapshot: snapshot,
+                    snapshot: usable,
                     region: region,
                     vehicleType: vehicleType,
                     now: now
