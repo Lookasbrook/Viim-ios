@@ -24,7 +24,7 @@ export function createAlertsRouter({
 
   // Politique WhatsApp : le destinataire doit avoir consenti. L'app iOS atteste ce consentement
   // (le conducteur confirme, sur l'écran contacts, que ses proches acceptent d'être prévenus).
-  // Tant que `requireContactsConsent` est faux, l'absence d'attestation est seulement journalisée.
+  // Par défaut l'absence d'attestation est refusée ; si `requireContactsConsent` est désactivé, elle est journalisée.
   function consentGate(body, kind, response) {
     const consent = parseContactsConsent(body);
     if (consent !== true) {

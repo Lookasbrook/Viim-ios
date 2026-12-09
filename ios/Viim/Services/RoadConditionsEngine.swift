@@ -165,6 +165,8 @@ final class RoadConditionsEngine: ObservableObject {
     /// Après un échec réseau, on attend avant de réessayer (évite une requête à chaque position).
     private var lastFailureDate: Date?
     private static let failureRetryInterval: TimeInterval = 5 * 60
+    private static let staleSnapshotInterval: TimeInterval = 2 * 60 * 60
+    private static let staleSnapshotDistanceMeters: CLLocationDistance = 20_000
     private var lastFetchCoordinate: CLLocationCoordinate2D?
     private var fetchTask: Task<Void, Never>?
     private var lastNotificationByHazardID: [String: Date] = [:]
@@ -189,7 +191,7 @@ final class RoadConditionsEngine: ObservableObject {
         let region = PreventionRegion.classifyForAmbientServices(location: location, now: now)
         evaluation = Self.evaluate(
             pack: pack,
-            snapshot: lastSnapshot,
+            snapshot: freshSnapshot(near: location, now: now),
             region: region,
             vehicleType: vehicleType,
             now: now
@@ -260,6 +262,21 @@ final class RoadConditionsEngine: ObservableObject {
                 )
             }
         }
+    }
+
+    /// Le dernier relevé n'est utilisé que s'il a moins de 2 h et a été pris à moins de 20 km :
+    /// une météo ancienne ou d'un autre lieu n'est jamais présentée comme actuelle.
+    private func freshSnapshot(near location: CLLocation?, now: Date) -> WeatherSnapshot? {
+        guard let snapshot = lastSnapshot, let fetchedAt = lastFetchDate else { return nil }
+        let age = now.timeIntervalSince(fetchedAt)
+        guard age >= -60, age <= Self.staleSnapshotInterval else { return nil }
+        let observedAge = now.timeIntervalSince(snapshot.observedAt)
+        guard observedAge <= Self.staleSnapshotInterval else { return nil }
+        if let location, let coordinate = lastFetchCoordinate {
+            let distance = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude).distance(from: location)
+            guard distance <= Self.staleSnapshotDistanceMeters else { return nil }
+        }
+        return snapshot
     }
 
     func dismissBanner() {

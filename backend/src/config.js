@@ -10,9 +10,10 @@ export const config = {
   whatsappVerifyToken: process.env.WHATSAPP_VERIFY_TOKEN ?? "",
   whatsappAppSecret: process.env.WHATSAPP_APP_SECRET ?? "",
   whatsappWebhookSharedToken: process.env.WHATSAPP_WEBHOOK_SHARED_TOKEN ?? "",
-  // Quand true, une alerte est refusée (422) si le conducteur n'a pas attesté le consentement
-  // de ses contacts. Laisser false tant que l'app iOS n'envoie pas encore l'attestation.
-  requireContactsConsent: (process.env.REQUIRE_CONTACTS_CONSENT ?? "false") === "true",
+  // Une alerte est refusée (422) si le conducteur n'a pas attesté le consentement de ses contacts.
+  // Les apps iOS et Android envoient l'attestation ; REQUIRE_CONTACTS_CONSENT=false ne sert qu'en
+  // dépannage temporaire pour d'anciennes versions.
+  requireContactsConsent: (process.env.REQUIRE_CONTACTS_CONSENT ?? "true") !== "false",
   publicBaseUrl: process.env.PUBLIC_BASE_URL ?? "https://api.burktech-ia.com",
   apnsTeamId: process.env.APNS_TEAM_ID ?? "",
   apnsKeyId: process.env.APNS_KEY_ID ?? "",

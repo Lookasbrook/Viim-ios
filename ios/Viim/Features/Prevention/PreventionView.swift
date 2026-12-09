@@ -849,6 +849,11 @@ private struct CompanionZoneRow: View {
                     Text(LocalizedStringKey(item.zone.sourceStatus.localizedBadgeKey))
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(ViimColors.muted)
+                    Text(verbatim: item.zone.source)
+                        .font(.caption2)
+                        .foregroundStyle(ViimColors.muted)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Divider()

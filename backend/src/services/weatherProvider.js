@@ -82,6 +82,8 @@ function extractPrecipProb1h(hourly, currentTime, nowMs) {
 async function fetchJson(url, fetchImpl) {
   const response = await fetchImpl(url, {
     headers: { Accept: "application/json" },
+    // Les coordonnées sont dans l'URL : aucune redirection vers un autre hôte.
+    redirect: "error",
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
   });
 
