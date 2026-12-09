@@ -647,8 +647,8 @@
 "companion.severity.critical" = "Critique";
 "companion.severity.high" = "Élevée";
 "companion.severity.medium" = "Modérée";
-"companion.source.official" = "Zone surveillée";
-"companion.source.toVerify" = "Zone signalée";
+"companion.source.official" = "Source : statistiques officielles d'accidents";
+"companion.source.toVerify" = "Zone signalée, source non vérifiée";
 "prevention.conditions.title" = "Conditions de route";
 "prevention.conditions.offlineBadge" = "Météo indisponible";
 "companion.briefing.sectionTitle" = "Conditions de route";

@@ -2,30 +2,9 @@ import { Router } from "express";
 
 const SPONSORED_PLACEMENTS = ["prevention", "conduite"];
 
-const DEFAULT_SPONSORED_ITEMS = Object.freeze([
-  {
-    id: "bf-ouaga-entretien-assurance-v1",
-    region: "BF",
-    placement: "prevention",
-    title: "Entretien moto & auto à Ouagadougou",
-    body: "Contrôle freins, pneus et attestation d'assurance locale avant vos trajets.",
-    partner: "Partenaire Viim Ouagadougou",
-    ctaLabel: "Voir l'offre",
-    ctaUrl: "https://burktech-ia.com/viim/partenaires/bf",
-    validUntil: "2027-06-30T23:59:59Z"
-  },
-  {
-    id: "ca-entretien-saisonnier-v1",
-    region: "CA",
-    placement: "conduite",
-    title: "Vérification saisonnière pneus & freins",
-    body: "Prenez rendez-vous pour la permutation saisonnière et le contrôle de sécurité.",
-    partner: "Partenaire Viim Canada",
-    ctaLabel: "Découvrir",
-    ctaUrl: "https://burktech-ia.com/viim/partenaires/ca",
-    validUntil: "2027-06-30T23:59:59Z"
-  }
-]);
+// Aucune offre par défaut : une offre n'est diffusée que si un partenariat réel
+// est configuré via VIIM_SPONSORED_ITEMS_JSON (jamais d'annonceur fictif).
+const DEFAULT_SPONSORED_ITEMS = Object.freeze([]);
 
 const ITEM_REQUIRED_FIELDS = [
   "id",

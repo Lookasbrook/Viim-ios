@@ -208,11 +208,11 @@ function selectBurkinaTariff(locality, fuelType) {
   switch (fuelType) {
     case "gasoline":
     case "gasolineHybrid":
-      pricePerLiter = isBobo ? 845 : 850;
+      pricePerLiter = 850; // national, inchangé au 10/08/2026
       break;
     case "diesel":
     case "dieselHybrid":
-      pricePerLiter = isBobo ? 745 : 750;
+      pricePerLiter = 750; // national depuis le 10/08/2026 (675 -> 750)
       break;
     default:
       return null;

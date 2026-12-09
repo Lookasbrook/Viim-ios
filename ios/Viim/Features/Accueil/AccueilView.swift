@@ -622,6 +622,10 @@ private struct CompanionApproachBanner: View {
                 .monospacedDigit()
                 .foregroundStyle(ViimColors.text)
 
+                Text(LocalizedStringKey(alert.zone.sourceStatus.localizedBadgeKey))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(ViimColors.muted)
+
                 Text(verbatim: alert.tip)
                     .font(.caption)
                     .foregroundStyle(ViimColors.muted)

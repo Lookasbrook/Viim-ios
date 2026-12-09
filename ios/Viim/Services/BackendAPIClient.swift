@@ -1061,7 +1061,7 @@ private struct LocationSharePayload: Encodable {
 }
 
 /// Refuse toute redirection HTTP : la réponse 3xx est rendue telle quelle et traitée comme un échec.
-private final class RedirectRefusingDelegate: NSObject, URLSessionTaskDelegate {
+final class RedirectRefusingDelegate: NSObject, URLSessionTaskDelegate {
     static let shared = RedirectRefusingDelegate()
 
     func urlSession(
@@ -1076,9 +1076,9 @@ private final class RedirectRefusingDelegate: NSObject, URLSessionTaskDelegate {
     }
 }
 
-/// Fournit les tarifs réglementés SONABHY pour le Burkina Faso :
-/// - Ouagadougou / référence nationale : Super 91 = 850 FCFA/L, Gasoil = 750 FCFA/L
-/// - Bobo-Dioulasso : Super 91 = 845 FCFA/L, Gasoil = 745 FCFA/L
+/// Fournit les tarifs réglementés du Burkina Faso, uniformes sur tout le territoire :
+/// Super 91 = 850 FCFA/L, Gasoil = 750 FCFA/L, en vigueur depuis le 10/08/2026
+/// (hausse du gasoil 675 -> 750, super inchangé : Sidwaya, APA, Burkina24, août 2026).
 final class BurkinaRegulatedFuelPriceClient: OfficialFuelPriceFetching {
     static let shared = BurkinaRegulatedFuelPriceClient()
 
@@ -1108,9 +1108,9 @@ final class BurkinaRegulatedFuelPriceClient: OfficialFuelPriceFetching {
         let pricePerLiter: Double
         switch fuelType {
         case .gasoline, .gasolineHybrid:
-            pricePerLiter = isBobo ? 845 : 850
+            pricePerLiter = 850
         case .diesel, .dieselHybrid:
-            pricePerLiter = isBobo ? 745 : 750
+            pricePerLiter = 750
         case .electric:
             throw BackendAPIError.apiStatus(statusCode: 404, code: "fuel_price_unavailable")
         }
@@ -1186,46 +1186,10 @@ final class SponsoredContentService: ObservableObject {
     private static let hideDuration: TimeInterval = 30 * 24 * 60 * 60
     private static let appConfigURL = URL(string: "https://api.burktech-ia.com/v1/app-config")!
 
+    /// Hors réseau ou sans configuration serveur : aucune offre. Seul le serveur diffuse
+    /// des partenariats réels ; l'app n'en invente jamais.
     private static let defaultFallbackConfig = AppConfigPayload(
-        sponsored: AppConfigPayload.SponsoredConfig(
-            enabled: true,
-            placements: ["prevention", "conduite"],
-            items: [
-                SponsoredOffer(
-                    id: "viim-bf-atelier-ouaga-01",
-                    region: "BF",
-                    placement: "prevention",
-                    title: "Vidange & freins moto à Ouagadougou",
-                    body: "Contrôle rapide de la chaîne, des freins et de l'huile moteur chez nos ateliers partenaires.",
-                    partner: "Atelier Faso Route",
-                    ctaLabel: "Voir le bon plan",
-                    ctaUrl: "https://viim.app/partenaires/ouaga-entretien",
-                    validUntil: nil
-                ),
-                SponsoredOffer(
-                    id: "viim-bf-assurance-01",
-                    region: "ALL",
-                    placement: "conduite",
-                    title: "Protégez votre véhicule au quotidien",
-                    body: "Comparez des formules simples adaptées aux trajets urbains à moto ou en voiture.",
-                    partner: "Partenaires Viim",
-                    ctaLabel: "Découvrir",
-                    ctaUrl: "https://viim.app/partenaires/assurance",
-                    validUntil: nil
-                ),
-                SponsoredOffer(
-                    id: "viim-ca-pneus-01",
-                    region: "CA",
-                    placement: "prevention",
-                    title: "Vérification pneus et batterie",
-                    body: "Préparez votre véhicule selon la saison avant les longs trajets.",
-                    partner: "Garage Partenaire",
-                    ctaLabel: "Voir les conseils",
-                    ctaUrl: "https://viim.app/partenaires/canada-entretien",
-                    validUntil: nil
-                )
-            ]
-        )
+        sponsored: AppConfigPayload.SponsoredConfig(enabled: false, placements: [], items: [])
     )
 
     @Published private(set) var config: AppConfigPayload?
@@ -1270,7 +1234,7 @@ final class SponsoredContentService: ObservableObject {
             defer { self.fetchTask = nil }
             var request = URLRequest(url: Self.appConfigURL, timeoutInterval: 6)
             request.setValue("application/json", forHTTPHeaderField: "Accept")
-            guard let (data, response) = try? await self.session.data(for: request),
+            guard let (data, response) = try? await self.session.data(for: request, delegate: RedirectRefusingDelegate.shared),
                   let http = response as? HTTPURLResponse,
                   200..<300 ~= http.statusCode,
                   let decoded = try? JSONDecoder().decode(AppConfigPayload.self, from: data) else {

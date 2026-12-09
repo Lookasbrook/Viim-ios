@@ -155,7 +155,7 @@ final class RoadConditionsEngineTests: XCTestCase {
             locality: "Bobo-Dioulasso",
             fuelType: .diesel
         )
-        XCTAssertEqual(boboDiesel.pricePerLiter, 745)
+        XCTAssertEqual(boboDiesel.pricePerLiter, 750)
         XCTAssertEqual(boboDiesel.locality, "Bobo-Dioulasso")
         XCTAssertEqual(boboDiesel.currency, .xof)
 
@@ -165,7 +165,7 @@ final class RoadConditionsEngineTests: XCTestCase {
             locality: "Bobo Dioulasso",
             fuelType: .gasoline
         )
-        XCTAssertEqual(boboGasoline.pricePerLiter, 845)
+        XCTAssertEqual(boboGasoline.pricePerLiter, 850)
     }
 
     func testLikelyRainDistinguishedFromWetRoadAndNilVisibilityDoesNotTriggerFog() {

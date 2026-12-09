@@ -162,6 +162,9 @@ final class RoadConditionsEngine: ObservableObject {
     private let pack: RoadConditionsPack?
     private let weatherClient: any WeatherFetching
     private var lastFetchDate: Date?
+    /// Après un échec réseau, on attend avant de réessayer (évite une requête à chaque position).
+    private var lastFailureDate: Date?
+    private static let failureRetryInterval: TimeInterval = 5 * 60
     private var lastFetchCoordinate: CLLocationCoordinate2D?
     private var fetchTask: Task<Void, Never>?
     private var lastNotificationByHazardID: [String: Date] = [:]
@@ -210,6 +213,11 @@ final class RoadConditionsEngine: ObservableObject {
             return true
         }()
 
+        if let failedAt = lastFailureDate,
+           now.timeIntervalSince(failedAt) >= 0,
+           now.timeIntervalSince(failedAt) < Self.failureRetryInterval {
+            return
+        }
         guard needsFetch, fetchTask == nil else { return }
 
         let lat = location.coordinate.latitude
@@ -224,6 +232,7 @@ final class RoadConditionsEngine: ObservableObject {
                     now: now
                 )
                 self.lastFetchDate = now
+                self.lastFailureDate = nil
                 self.lastFetchCoordinate = CLLocationCoordinate2D(latitude: lat, longitude: lon)
                 self.lastSnapshot = snapshot
                 let evaluated = Self.evaluate(
@@ -241,6 +250,7 @@ final class RoadConditionsEngine: ObservableObject {
                     now: now
                 )
             } catch {
+                self.lastFailureDate = now
                 self.evaluation = Self.evaluate(
                     pack: self.pack,
                     snapshot: nil,

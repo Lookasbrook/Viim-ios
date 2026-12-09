@@ -91,7 +91,7 @@ final class OpenMeteoWeatherClient: WeatherFetching {
         }
         var request = URLRequest(url: url, timeoutInterval: 4)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.data(for: request, delegate: RedirectRefusingDelegate.shared)
         guard let http = response as? HTTPURLResponse, 200..<300 ~= http.statusCode else {
             throw BackendAPIError.invalidResponse
         }
@@ -134,7 +134,7 @@ final class OpenMeteoWeatherClient: WeatherFetching {
         var request = URLRequest(url: forecastURL, timeoutInterval: Self.requestTimeout)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
-        async let forecastDataTask = session.data(for: request)
+        async let forecastDataTask = session.data(for: request, delegate: RedirectRefusingDelegate.shared)
         let shouldQueryDust = lat < 20.0
         async let dustValueTask: Double? = shouldQueryDust ? fetchDustUgM3(lat: lat, lon: lon) : nil
 
@@ -205,7 +205,7 @@ final class OpenMeteoWeatherClient: WeatherFetching {
         guard let url = components?.url else { return nil }
         var request = URLRequest(url: url, timeoutInterval: 5)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        guard let (data, response) = try? await session.data(for: request),
+        guard let (data, response) = try? await session.data(for: request, delegate: RedirectRefusingDelegate.shared),
               let http = response as? HTTPURLResponse,
               200..<300 ~= http.statusCode,
               let decoded = try? JSONDecoder().decode(OpenMeteoAirQualityResponse.self, from: data) else {

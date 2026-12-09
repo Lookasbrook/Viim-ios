@@ -195,7 +195,8 @@ struct AssistanceView: View {
                             )
                             EmergencyButton(
                                 titleKey: "assistance.samu.title",
-                                phoneNumber: "112",
+                                // SAMU Burkina : 15 (ministère de la Santé, Ouagadougou et Bobo-Dioulasso).
+                                phoneNumber: "15",
                                 tint: ViimColors.green
                             )
                         }

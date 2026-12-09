@@ -362,7 +362,7 @@ test("GET current preserves provider errors and hides unexpected failures", asyn
 });
 
 
-test("Burkina Faso SONABHY provider differentiates Ouagadougou (850/750) vs Bobo-Dioulasso (845/745) and reference fallback", async () => {
+test("Burkina Faso SONABHY provider applies the national 850/750 tariff in Ouagadougou, Bobo-Dioulasso and elsewhere", async () => {
   for (const fuelType of ["gasoline", "gasolineHybrid"]) {
     const ouaga = await getPublicFuelPrice({
       countryCode: "BF",
@@ -388,7 +388,7 @@ test("Burkina Faso SONABHY provider differentiates Ouagadougou (850/750) vs Bobo
       fuelType,
       now: new Date("2026-12-09T12:00:00Z")
     });
-    assert.equal(bobo.pricePerLiter, 845);
+    assert.equal(bobo.pricePerLiter, 850);
     assert.equal(bobo.currency, "XOF");
     assert.equal(bobo.locality, "Bobo-Dioulasso");
     assert.equal(bobo.scope, "regional_regulated");
@@ -412,7 +412,7 @@ test("Burkina Faso SONABHY provider differentiates Ouagadougou (850/750) vs Bobo
       fuelType,
       now: new Date("2026-12-09T12:00:00Z")
     });
-    assert.equal(boboDiesel.pricePerLiter, 745);
+    assert.equal(boboDiesel.pricePerLiter, 750);
     assert.equal(boboDiesel.currency, "XOF");
     assert.equal(boboDiesel.locality, "Bobo-Dioulasso");
     assert.equal(boboDiesel.regionCode, "HAUTS-BASSINS");
@@ -457,7 +457,7 @@ test("GET current supports Burkina Faso regions with hyphens/spaces and optional
     );
     assert.equal(boboResponse.status, 200);
     const boboBody = await boboResponse.json();
-    assert.equal(boboBody.pricePerLiter, 745);
+    assert.equal(boboBody.pricePerLiter, 750);
     assert.equal(boboBody.currency, "XOF");
     assert.equal(boboBody.regionCode, "HAUTS-BASSINS");
     assert.equal(boboBody.locality, "Bobo-Dioulasso");

@@ -215,7 +215,14 @@ final class TripManagerTests: XCTestCase {
         let service = SponsoredContentService(userDefaults: defaults)
         let now = Date(timeIntervalSince1970: 1_785_000_000)
 
-        // Repli local actif par defaut
+        // Sans configuration serveur : aucune offre (jamais d'annonceur inventé)
+        XCTAssertNil(service.offer(for: "prevention", region: .burkina, now: now))
+
+        let remoteOffer = SponsoredOffer(
+            id: "remote-0", region: "BF", placement: "prevention", title: "Offre", body: "Detail",
+            partner: "Partenaire", ctaLabel: nil, ctaUrl: nil, validUntil: nil
+        )
+        service.applyConfigForTesting(AppConfigPayload(sponsored: .init(enabled: true, placements: ["prevention"], items: [remoteOffer])))
         let defaultOffer = service.offer(for: "prevention", region: .burkina, now: now)
         XCTAssertNotNil(defaultOffer)
 

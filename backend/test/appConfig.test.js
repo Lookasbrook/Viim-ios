@@ -28,7 +28,7 @@ async function startTestServer({ env = {} } = {}) {
   };
 }
 
-test("GET /v1/app-config returns enabled sponsored config with BF and CA default items", async () => {
+test("GET /v1/app-config returns no sponsored item when no real partner is configured", async () => {
   const { server, baseUrl } = await startTestServer({ env: {} });
 
   try {
@@ -39,17 +39,7 @@ test("GET /v1/app-config returns enabled sponsored config with BF and CA default
     const body = await response.json();
     assert.equal(body.sponsored.enabled, true);
     assert.deepEqual(body.sponsored.placements, ["prevention", "conduite"]);
-    assert.equal(body.sponsored.items.length, 2);
-
-    const regions = body.sponsored.items.map((item) => item.region);
-    assert.deepEqual(regions, ["BF", "CA"]);
-
-    for (const item of body.sponsored.items) {
-      for (const key of ["id", "region", "placement", "title", "body", "partner", "ctaLabel", "ctaUrl", "validUntil"]) {
-        assert.equal(typeof item[key], "string");
-        assert.ok(item[key].length > 0);
-      }
-    }
+    assert.deepEqual(body.sponsored.items, []);
   } finally {
     server.close();
   }
@@ -77,8 +67,16 @@ test("GET /v1/app-config disables sponsored placements when VIIM_SPONSORED_ENABL
 });
 
 test("GET /v1/app-config filters items by region and placement", async () => {
+  const fixture = (id, region, placement) => ({
+    id, region, placement,
+    title: "Offre test", body: "Corps test", partner: "Partenaire Test",
+    ctaLabel: "Voir", ctaUrl: "https://example.org/offre", validUntil: "2027-06-30T23:59:59Z"
+  });
   const { server, baseUrl } = await startTestServer({
-    env: { VIIM_SPONSORED_ENABLED: "true" }
+    env: {
+      VIIM_SPONSORED_ENABLED: "true",
+      VIIM_SPONSORED_ITEMS_JSON: JSON.stringify([fixture("bf-1", "BF", "prevention"), fixture("ca-1", "CA", "conduite")])
+    }
   });
 
   try {
@@ -143,7 +141,7 @@ test("GET /v1/app-config supports VIIM_SPONSORED_ITEMS_JSON override and falls b
     const response = await fetch(`${invalidServer.baseUrl}/v1/app-config`);
     assert.equal(response.status, 200);
     const body = await response.json();
-    assert.equal(body.sponsored.items.length, 2);
+    assert.equal(body.sponsored.items.length, 0);
     assert.ok(invalidServer.warnings.some((entry) => entry.event === "app_config.sponsored_items_invalid"));
   } finally {
     invalidServer.server.close();
