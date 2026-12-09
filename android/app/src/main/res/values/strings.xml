@@ -9,7 +9,7 @@
     <string name="tab_home">Accueil</string>
     <string name="tab_driving">Votre conduite</string>
     <string name="home_unavailable">Le suivi des trajets n’est pas encore disponible.</string>
-    <string name="driving_unavailable">Vos scores seront disponibles lorsque les trajets et leur qualité GPS pourront être enregistrés.</string>
+    <string name="driving_unavailable">Vos notes seront disponibles lorsque les trajets et leur qualité GPS pourront être enregistrés.</string>
     <string name="assistance_unavailable">La détection automatique de collision et les alertes ne sont pas disponibles.</string>
     <string name="assistance_publisher">Viim est édité par YAMSTACK TECHNOLOGIE — Ouagadougou, Burkina Faso.</string>
     <string name="prevention_unavailable">Les rappels d’entretien ne sont pas encore disponibles.</string>
@@ -17,4 +17,6 @@
     <string name="assistance_consent_label">Mes contacts ont accepté de recevoir des messages WhatsApp de Viim.</string>
     <string name="profile_batterySaving_title">Mode économie de batterie</string>
     <string name="profile_batterySaving_detail">Réduit la fréquence GPS. Les trajets restent détectés, avec un tracé moins précis.</string>
+    <string name="companion_source_official">Source : statistiques officielles d\'accidents</string>
+    <string name="companion_source_toVerify">Zone signalée, source non vérifiée</string>
 </resources>

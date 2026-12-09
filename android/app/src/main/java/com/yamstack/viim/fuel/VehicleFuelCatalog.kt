@@ -16,7 +16,15 @@ enum class FuelReferenceApplicationMode(val storage: String) {
 }
 
 /** Miroir de `FuelCalibrationEvidence`. */
-data class FuelCalibrationEvidence(val litersPer100Km: Double, val intervalCount: Int, val totalDistanceKm: Double, val lastFillUpAtMs: Long, val uncertaintyRatio: Double, val sourceIdentifier: String)
+data class FuelCalibrationEvidence(
+    val litersPer100Km: Double,
+    val intervalCount: Int,
+    val totalDistanceKm: Double,
+    val lastFillUpAtMs: Long,
+    val uncertaintyRatio: Double,
+    val sourceIdentifier: String,
+    val baselineDynamicsMultiplier: Double? = null
+)
 
 /** Miroir de `VehicleFuelProfile`. */
 data class VehicleFuelProfile(
@@ -213,7 +221,8 @@ object VehicleFuelCatalog {
     }
 
     fun estimateConsumption(distanceKm: Double, fuelProfile: VehicleFuelProfile?, dynamics: DrivingDynamics? = null,
-                            tripDurationSec: Double? = null, elevationProfile: ElevationProfile? = null): FuelConsumptionEstimate? {
+                            tripDurationSec: Double? = null, elevationProfile: ElevationProfile? = null,
+                            calibrationBaselineMultiplier: Double? = fuelProfile?.calibrationEvidence?.baselineDynamicsMultiplier): FuelConsumptionEstimate? {
         fuelProfile ?: return null
         if (!distanceKm.isFinite() || distanceKm < 0 || !fuelProfile.litersPer100Km.isFinite() || fuelProfile.litersPer100Km < 0) return null
         val calibrated = fuelProfile.referenceResolution == VehicleFuelReferenceResolution.CALIBRATED_FULL_TANK
@@ -244,10 +253,18 @@ object VehicleFuelCatalog {
             VehicleFuelReferenceResolution.INDICATIVE_MODEL -> FuelReferenceApplicationMode.INDICATIVE_COMBINED
         }
         val base = distanceKm * applied / 100
+        val vspFactor = matchingDynamics?.let { d ->
+            (DrivingDynamics.speedFuelConsumptionFactor(d.meanMovingSpeedKmh, fuelProfile.vehicleType) *
+                d.drivingBehaviorFuelConsumptionMultiplier).coerceIn(0.85, 4.0)
+        }
+        val hasCalibratedBaseline = calibrationBaselineMultiplier != null &&
+            calibrationBaselineMultiplier.isFinite() && calibrationBaselineMultiplier > 0.0
         val dynamicsMultiplier = when {
-            calibrated -> 1.0  // les pleins mesurent déjà le comportement réel
+            calibrated && vspFactor != null && hasCalibratedBaseline ->
+                (vspFactor / calibrationBaselineMultiplier!!).coerceIn(0.75, 1.35)
+            calibrated -> 1.0  // sans baseline dynamique, les pleins mesurent déjà le comportement réel
             official != null && matchingDynamics != null -> matchingDynamics.drivingBehaviorFuelConsumptionMultiplier
-            else -> matchingDynamics?.fuelConsumptionMultiplier ?: 1.0
+            else -> vspFactor ?: 1.0
         }
         val matchingElevation = elevationProfile?.takeIf { c ->
             distanceKm > 0 && c.gainMeters.isFinite() && c.gainMeters >= 0 && c.lossMeters.isFinite() && c.lossMeters >= 0 &&
@@ -258,7 +275,7 @@ object VehicleFuelCatalog {
         val elevationMultiplier = if (!calibrated && matchingElevation != null && distanceKm > 0)
             1 + minOf(0.15, matchingElevation.gainMeters / distanceKm / 100 * 0.08) else 1.0
         val liters = base * dynamicsMultiplier * elevationMultiplier
-        val usedDynamics = matchingDynamics != null && !calibrated
+        val usedDynamics = matchingDynamics != null && (!calibrated || hasCalibratedBaseline)
         val usedElevation = matchingElevation != null && !calibrated
         val uncertainty = if (fuelProfile.referenceResolution == VehicleFuelReferenceResolution.BICYCLE_ZERO || liters == 0.0) 0.0 else {
             val reference = when (fuelProfile.referenceResolution) {

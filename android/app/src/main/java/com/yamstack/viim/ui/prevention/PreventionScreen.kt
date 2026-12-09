@@ -1,7 +1,11 @@
 package com.yamstack.viim.ui.prevention
 
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -10,18 +14,23 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yamstack.viim.R
 import com.yamstack.viim.app.viim
 import com.yamstack.viim.core.LocationSample
+import com.yamstack.viim.core.VehicleType
 import com.yamstack.viim.location.LocationTrackingService
 import com.yamstack.viim.maintenance.*
+import com.yamstack.viim.sensors.NearbyRiskZone
+import com.yamstack.viim.ui.ViimFormat
 import com.yamstack.viim.ui.design.*
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -33,6 +42,17 @@ enum class PreventionRegion {
     companion object {
         fun classify(sample: LocationSample?, nowMs: Long): PreventionRegion {
             if (sample == null || sample.horizontalAccuracyMeters !in 0f..10_000f || abs(nowMs - sample.timestampMs) > 15 * 60_000L) return UNKNOWN
+            if (sample.latitude in 9.0..15.5 && sample.longitude in -6.0..2.5) return BURKINA
+            if (sample.latitude in 41.5..84.0 && sample.longitude in -141.0..-52.0) return CANADA
+            return OUTSIDE
+        }
+
+        fun classifyForAmbientServices(sample: LocationSample?, nowMs: Long): PreventionRegion {
+            if (sample == null ||
+                !sample.horizontalAccuracyMeters.isFinite() ||
+                sample.horizontalAccuracyMeters !in 0f..10_000f ||
+                abs(nowMs - sample.timestampMs) > 24L * 3600_000L
+            ) return UNKNOWN
             if (sample.latitude in 9.0..15.5 && sample.longitude in -6.0..2.5) return BURKINA
             if (sample.latitude in 41.5..84.0 && sample.longitude in -141.0..-52.0) return CANADA
             return OUTSIDE
@@ -49,7 +69,26 @@ fun PreventionScreen() {
     val profile by graph.profiles.profile.collectAsState()
     val latest by LocationTrackingService.latestLocation.collectAsState()
     val state by graph.tripManager.state.collectAsState()
-    val region = PreventionRegion.classify(latest, System.currentTimeMillis())
+    val vehicle = profile?.vehicle ?: VehicleType.MOTO
+    val nowMs = System.currentTimeMillis()
+    val region = PreventionRegion.classify(latest, nowMs)
+    val ambientRegion = PreventionRegion.classifyForAmbientServices(latest, nowMs)
+    val inSupportedRegion = ambientRegion == PreventionRegion.BURKINA || ambientRegion == PreventionRegion.CANADA
+
+    val companion = graph.roadCompanionEngine
+    val voiceEnabled by companion.isVoiceGuidanceEnabled.collectAsState()
+    val weatherEval by graph.roadConditionsEngine.evaluation.collectAsState()
+    val sponsoredConfig by graph.sponsoredRepository.config.collectAsState()
+    val sponsoredUserEnabled by graph.sponsoredRepository.isUserEnabled.collectAsState()
+
+    var showAllZones by remember(ambientRegion) { mutableStateOf(false) }
+    val nearbyZones = remember(latest, vehicle, companion.pack) {
+        companion.zonesNearPosition(latest, vehicle, nowMs = nowMs)
+    }
+    val sponsoredAd = remember(sponsoredConfig, sponsoredUserEnabled, ambientRegion, vehicle) {
+        graph.sponsoredRepository.adForPlacement("prevention", ambientRegion, vehicle)
+    }
+
     var tasks by remember { mutableStateOf<List<MaintenanceTaskState>>(emptyList()) }
     val odometer = profile?.odometerBaselineKm?.let { base ->
         base + state.recentTrips.filter { it.includedInSummary && it.startMs >= (profile?.odometerBaselineDateMs ?: 0) }.sumOf { it.distanceKm }
@@ -58,45 +97,91 @@ fun PreventionScreen() {
     var odometerInput by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.prevention_title), fontSize = 28.sp, fontWeight = FontWeight.Bold, color = ViimColors.green)
+        Text(stringResource(R.string.prevention_title), fontSize = 28.sp, fontWeight = FontWeight.Bold, color = ViimColors.navy)
         Text(stringResource(R.string.prevention_hero_detail), color = ViimColors.muted)
 
+        // Carte unique « Conditions de route » (météo réelle ou repli saisonnier si hors ligne)
         ViimCard {
-            when (region) {
-                PreventionRegion.BURKINA -> {
-                    Row { Text(stringResource(R.string.prevention_dangerZones_title), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)); ViimChip(stringResource(R.string.prevention_dangerZones_referenceChip), ChipStyle.NEUTRAL) }
-                    Text(stringResource(R.string.prevention_dangerZones_source), fontSize = 12.sp, color = ViimColors.muted)
-                    Zone(R.string.prevention_zone_jeunes, R.string.prevention_zone_rank1, ViimColors.red)
-                    Zone(R.string.prevention_zone_insurrection, R.string.prevention_zone_rank2, ViimColors.red)
-                    Zone(R.string.prevention_zone_bassawarga, R.string.prevention_zone_rank3, ViimColors.warning)
-                    Text(stringResource(R.string.prevention_dangerZones_upcoming), fontSize = 12.sp, color = ViimColors.muted)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.weather_card_title), fontWeight = FontWeight.Bold, color = ViimColors.navy, modifier = Modifier.weight(1f))
+                if (weatherEval.isOfflineFallback) {
+                    ViimChip(stringResource(R.string.weather_offline_chip), ChipStyle.NEUTRAL)
                 }
-                PreventionRegion.CANADA -> {
-                    Row { Text(stringResource(R.string.prevention_dangerZones_canada_title), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)); ViimChip(stringResource(R.string.prevention_dangerZones_referenceChip), ChipStyle.NEUTRAL) }
-                    Text(stringResource(R.string.prevention_dangerZones_canada_source), fontSize = 12.sp, color = ViimColors.muted)
-                    Zone(R.string.prevention_zone_canada_blackIce, R.string.prevention_zone_canada_blackIce_season, ViimColors.red)
-                    Zone(R.string.prevention_zone_canada_wildlife, R.string.prevention_zone_canada_wildlife_season, ViimColors.red)
-                    Zone(R.string.prevention_zone_canada_construction, R.string.prevention_zone_canada_construction_season, ViimColors.warning)
-                    Zone(R.string.prevention_zone_canada_school, R.string.prevention_zone_canada_school_season, ViimColors.warning)
-                    Text(stringResource(R.string.prevention_dangerZones_canada_upcoming), fontSize = 12.sp, color = ViimColors.muted)
+            }
+            val hazard = weatherEval.primary
+            val chipStyle = when (hazard.severity) {
+                "critical" -> ChipStyle.DANGER
+                "high", "moderate" -> ChipStyle.WARNING
+                "clear" -> ChipStyle.SUCCESS
+                else -> ChipStyle.NEUTRAL
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(hazard.title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = ViimColors.text, modifier = Modifier.weight(1f))
+                ViimChip(hazard.metricLabel, chipStyle)
+            }
+            Text(hazard.advice, fontSize = 13.sp, color = ViimColors.text)
+            weatherEval.secondary?.let { sec ->
+                Text(stringResource(R.string.weather_also_format, sec.title), fontSize = 12.sp, color = ViimColors.muted)
+            }
+            weatherEval.observedAtMs?.takeIf { !weatherEval.isOfflineFallback }?.let { obsMs ->
+                Text(stringResource(R.string.weather_updated_format, ViimFormat.time(obsMs)), fontSize = 11.sp, color = ViimColors.muted)
+            }
+            HorizontalDivider(color = ViimColors.cardBorder)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.prevention_companion_voiceToggle), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ViimColors.text)
+                    Text(stringResource(R.string.prevention_companion_voiceSub), fontSize = 11.sp, color = ViimColors.muted)
                 }
-                PreventionRegion.OUTSIDE -> {
-                    Row { Text(stringResource(R.string.prevention_dangerZones_outside_title), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)); ViimChip(stringResource(R.string.prevention_dangerZones_outside_chip), ChipStyle.NEUTRAL) }
-                    Text(stringResource(R.string.prevention_dangerZones_outside_detail), fontSize = 13.sp)
-                }
-                PreventionRegion.UNKNOWN -> {
-                    Row { Text(stringResource(R.string.prevention_dangerZones_outside_title), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)); ViimChip(stringResource(R.string.prevention_dangerZones_unknown_chip), ChipStyle.WARNING) }
-                    Text(stringResource(R.string.prevention_dangerZones_unknown_detail), fontSize = 13.sp)
-                }
+                Switch(
+                    checked = voiceEnabled,
+                    onCheckedChange = { companion.setVoiceGuidanceEnabled(it) }
+                )
             }
         }
 
-        SectionTitle(stringResource(R.string.prevention_road_title))
+        // Zones à risque filtrées strictement dans un rayon de 50 km autour de la position GPS
         ViimCard {
-            StatusRow(Icons.Default.WaterDrop, stringResource(R.string.prevention_weather_rainySeason_generic), stringResource(R.string.prevention_weather_rainySeason_advice), ViimColors.blue)
-            if (region == PreventionRegion.BURKINA) StatusRow(Icons.Default.Air, stringResource(R.string.prevention_weather_harmattan), stringResource(R.string.prevention_weather_harmattan_advice), ViimColors.warning)
-            if (region == PreventionRegion.CANADA) StatusRow(Icons.Default.AcUnit, stringResource(R.string.prevention_weather_winter), stringResource(R.string.prevention_weather_winter_advice), ViimColors.blue)
-            StatusRow(Icons.Default.DarkMode, stringResource(R.string.prevention_weather_night), stringResource(R.string.prevention_weather_night_advice), ViimColors.navy, showDivider = false)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    stringResource(R.string.prevention_zones_nearbyTitle),
+                    fontWeight = FontWeight.Bold,
+                    color = ViimColors.text,
+                    modifier = Modifier.weight(1f)
+                )
+                ViimChip(stringResource(R.string.prevention_zones_nearbyRadiusChip), ChipStyle.NEUTRAL)
+            }
+            if (!inSupportedRegion || latest == null) {
+                Text(
+                    stringResource(
+                        if (ambientRegion == PreventionRegion.OUTSIDE || region == PreventionRegion.OUTSIDE) {
+                            R.string.prevention_dangerZones_outside_detail
+                        } else {
+                            R.string.prevention_zones_enableLocation
+                        }
+                    ),
+                    fontSize = 13.sp,
+                    color = ViimColors.muted
+                )
+            } else if (nearbyZones.isEmpty()) {
+                Text(
+                    stringResource(R.string.prevention_zones_noneNearby),
+                    fontSize = 13.sp,
+                    color = ViimColors.muted
+                )
+            } else {
+                val visibleZones = if (showAllZones) nearbyZones else nearbyZones.take(5)
+                visibleZones.forEachIndexed { idx, item ->
+                    CuratedRiskZoneRow(item = item, showDivider = idx < visibleZones.lastIndex)
+                }
+                if (nearbyZones.size > 5) {
+                    TextButton(onClick = { showAllZones = !showAllZones }, modifier = Modifier.align(Alignment.End)) {
+                        Text(
+                            if (showAllZones) stringResource(R.string.prevention_zones_showLess)
+                            else stringResource(R.string.prevention_zones_showAll, nearbyZones.size)
+                        )
+                    }
+                }
+            }
         }
 
         SectionTitle(stringResource(R.string.prevention_maintenance_title))
@@ -128,9 +213,26 @@ fun PreventionScreen() {
                 }
             }
         }
-        // Défi actif : parmi les 5 derniers trajets fiables, ceux sans excès de vitesse (score vitesse ≥ 90).
+
+        // Bon plan partenaire sous Entretien (jamais en tête, zéro animation)
+        sponsoredAd?.let { ad ->
+            SponsoredSlotCard(
+                partnerName = ad.partnerName,
+                title = ad.title,
+                body = ad.body,
+                ctaLabel = ad.ctaLabel,
+                badgeLabel = stringResource(R.string.sponsored_badge),
+                hideLabel = stringResource(R.string.sponsored_hide30Days),
+                onOpen = {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ad.ctaUrl))) }
+                },
+                onHide30Days = { graph.sponsoredRepository.hideFor30Days(ad.id) }
+            )
+        }
+
+        // Défi actif : parmi les 5 derniers trajets fiables, ceux sans excès de vitesse (note Vitesse >= 90).
         val challenge = state.recentTrips.take(5).count { it.isTrustedForDisplay && (it.speedScore ?: 0) >= 90 }
-        Surface(color = Color(0xFFEFFAF3), shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Surface(color = Color(0xFFEFFAF3), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.EmojiEvents, null, tint = ViimColors.green, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
@@ -151,8 +253,41 @@ fun PreventionScreen() {
     }
 }
 
-@Composable private fun Zone(title: Int, detail: Int, tint: Color) =
-    StatusRow(Icons.Default.Warning, stringResource(title), stringResource(detail), tint)
+@Composable
+private fun CuratedRiskZoneRow(item: NearbyRiskZone, showDivider: Boolean) {
+    val z = item.zone
+    val (sevRes, sevStyle) = when (z.severity) {
+        "critical" -> R.string.prevention_zones_severity_critical to ChipStyle.DANGER
+        "high" -> R.string.prevention_zones_severity_high to ChipStyle.WARNING
+        else -> R.string.prevention_zones_severity_medium to ChipStyle.NEUTRAL
+    }
+    val distLabel = item.distanceMeters?.let { d ->
+        if (d < 1000.0) String.format(Locale.FRANCE, stringResource(R.string.prevention_zones_distanceMeters), d)
+        else String.format(Locale.FRANCE, stringResource(R.string.prevention_zones_distanceKm), d / 1000.0)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            "${z.title} · ${z.city}",
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = ViimColors.text,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            distLabel?.let {
+                Text(it, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ViimColors.navy)
+            }
+            ViimChip(stringResource(sevRes), sevStyle)
+        }
+        Text(item.tip, fontSize = 12.sp, color = ViimColors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(
+            stringResource(if (z.isOfficialAggregated) R.string.companion_source_official else R.string.companion_source_toVerify),
+            fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ViimColors.muted
+        )
+        if (showDivider) HorizontalDivider(color = ViimColors.cardBorder)
+    }
+}
 
 private val MaintenanceTaskKind.titleRes get() = when (this) {
     MaintenanceTaskKind.OIL -> R.string.prevention_maintenance_oil; MaintenanceTaskKind.BRAKES -> R.string.prevention_maintenance_brakes
@@ -168,6 +303,6 @@ private val MaintenanceTaskKind.titleRes get() = when (this) {
 }
 
 private fun statusColor(s: MaintenanceStatus) = when (s) {
-    is MaintenanceStatus.Overdue -> ViimColors.danger; is MaintenanceStatus.DueSoon -> ViimColors.warning
+    is MaintenanceStatus.Overdue -> ViimColors.danger; is MaintenanceStatus.DueSoon -> ViimColors.warningText
     is MaintenanceStatus.Ok -> ViimColors.success; else -> ViimColors.muted
 }

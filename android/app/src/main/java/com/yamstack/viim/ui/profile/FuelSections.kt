@@ -53,7 +53,16 @@ fun FuelSettingsSection(profile: UserProfile) {
     val settings by graph.profiles.fuelSettings.collectAsState()
     var type by remember(profile.fuelType) { mutableStateOf(profile.vehicleFuelType) }
     var currency by remember(settings.currency) { mutableStateOf(settings.supportedCurrency) }
-    var priceText by remember(settings) { mutableStateOf(FuelPriceEditorPolicy.priceText(settings.pricePerLiter)) }
+    // Ne jamais préremplir un prix par défaut non vérifié (R3) : champ vide si UNVERIFIED_DEFAULT.
+    var priceText by remember(settings) {
+        mutableStateOf(
+            if (settings.priceSource == FuelPriceSource.UNVERIFIED_DEFAULT) ""
+            else FuelPriceEditorPolicy.priceText(settings.pricePerLiter)
+        )
+    }
+    var showManualEdit by remember(settings) {
+        mutableStateOf(settings.priceSource == FuelPriceSource.UNVERIFIED_DEFAULT)
+    }
     var feedback by remember { mutableStateOf<Pair<Int, Boolean>?>(null) }
     var loadingOfficial by remember { mutableStateOf(false) }
 
@@ -61,45 +70,84 @@ fun FuelSettingsSection(profile: UserProfile) {
         Text(stringResource(R.string.profile_section_fuel), fontWeight = FontWeight.Bold)
         Text(stringResource(R.string.profile_fuelType), fontSize = 13.sp)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            VehicleFuelType.entries.forEach { FilterChip(type == it, { type = it }, label = { Text(stringResource(it.label)) }, enabled = !loadingOfficial) }
-        }
-        Text(stringResource(R.string.profile_currency), fontSize = 13.sp)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SupportedCurrency.entries.forEach { FilterChip(currency == it, { currency = it }, label = { Text(it.code) }, enabled = !loadingOfficial) }
-        }
-        if (type?.supportsLiquidFuelEstimate != false) {
-            OutlinedTextField(priceText, { priceText = it }, label = { Text(stringResource(R.string.profile_fuelPrice_placeholder)) },
-                suffix = { Text(currency.code) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.fillMaxWidth())
-            OutlinedButton(enabled = !loadingOfficial && type?.supportsLiquidFuelEstimate == true, modifier = Modifier.fillMaxWidth(), onClick = {
-                val t = type ?: return@OutlinedButton
-                loadingOfficial = true
-                scope.launch {
-                    feedback = OfficialFuelPriceLookup.run(context, profile, settings, t)
-                    loadingOfficial = false
-                }
-            }) { if (loadingOfficial) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.profile_fuel_official_lookup)) }
-        }
-        Button(enabled = !loadingOfficial, modifier = Modifier.fillMaxWidth(), onClick = {
-            val t = type
-            feedback = when {
-                t == null -> R.string.profile_fuelType_required to true
-                t == VehicleFuelType.ELECTRIC -> { graph.profiles.updateVehicleFuelType(t); R.string.profile_fuel_saved to false }
-                else -> FuelPriceEditorPolicy.parse(priceText)?.let { price ->
-                    runCatching { graph.profiles.updateFuelConfiguration(t, FuelPriceEditorPolicy.settingsForSave(settings, t, currency, price, System.currentTimeMillis())) }
-                        .fold({ R.string.profile_fuel_saved to false }, { R.string.profile_fuel_invalid to true })
-                } ?: (R.string.profile_fuel_invalid to true)
+            VehicleFuelType.entries.forEach {
+                FilterChip(
+                    selected = type == it,
+                    onClick = {
+                        type = it
+                        if (it != VehicleFuelType.ELECTRIC) {
+                            scope.launch {
+                                graph.profiles.save(profile.copy(fuelType = it.storage))
+                            }
+                        }
+                    },
+                    label = { Text(stringResource(it.label)) },
+                    enabled = !loadingOfficial
+                )
             }
-        }) { Text(stringResource(R.string.profile_fuel_save)) }
-        Text(stringResource(R.string.profile_fuel_help), fontSize = 12.sp, color = ViimColors.muted)
+        }
+
         val now = System.currentTimeMillis()
+        if (type?.supportsLiquidFuelEstimate != false) {
+            if (settings.priceSource != FuelPriceSource.UNVERIFIED_DEFAULT && settings.canSnapshotCost(now)) {
+                val formattedPrice = ViimFormat.money(
+                    Math.round(settings.pricePerLiter * settings.supportedCurrency.minorUnitScale),
+                    settings.supportedCurrency
+                )
+                val locLabel = settings.locality ?: stringResource(R.string.profile_fuel_official_localityUnknown)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.profile_fuel_autoLine, formattedPrice, locLabel),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ViimColors.success,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { showManualEdit = !showManualEdit }) {
+                        Text(stringResource(if (showManualEdit) R.string.profile_fuel_hideEdit else R.string.profile_fuel_editPrice))
+                    }
+                }
+            }
+            if (showManualEdit) {
+                val unitLabel = if (currency == SupportedCurrency.XOF) "FCFA" else currency.code
+                OutlinedTextField(
+                    value = priceText,
+                    onValueChange = { priceText = it },
+                    label = { Text(stringResource(R.string.profile_fuelPrice_placeholder)) },
+                    suffix = { Text(unitLabel) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedButton(enabled = !loadingOfficial && type?.supportsLiquidFuelEstimate == true, modifier = Modifier.fillMaxWidth(), onClick = {
+                    val t = type ?: return@OutlinedButton
+                    loadingOfficial = true
+                    scope.launch {
+                        feedback = OfficialFuelPriceLookup.run(context, profile, settings, t)
+                        loadingOfficial = false
+                    }
+                }) { if (loadingOfficial) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.profile_fuel_official_lookup)) }
+
+                Button(enabled = !loadingOfficial, modifier = Modifier.fillMaxWidth(), onClick = {
+                    val t = type
+                    feedback = when {
+                        t == null -> R.string.profile_fuelType_required to true
+                        t == VehicleFuelType.ELECTRIC -> { graph.profiles.updateVehicleFuelType(t); R.string.profile_fuel_saved to false }
+                        else -> FuelPriceEditorPolicy.parse(priceText)?.let { price ->
+                            runCatching { graph.profiles.updateFuelConfiguration(t, FuelPriceEditorPolicy.settingsForSave(settings, t, currency, price, System.currentTimeMillis())) }
+                                .fold({ showManualEdit = false; R.string.profile_fuel_saved to false }, { R.string.profile_fuel_invalid to true })
+                        } ?: (R.string.profile_fuel_invalid to true)
+                    }
+                }) { Text(stringResource(R.string.profile_fuel_save)) }
+            }
+        }
+        Text(stringResource(R.string.profile_fuel_help), fontSize = 12.sp, color = ViimColors.muted)
         when {
             settings.priceSource == FuelPriceSource.OFFICIAL_PUBLIC_DATA && settings.canSnapshotCost(now) ->
                 Text(stringResource(R.string.profile_fuel_official_detail, settings.locality ?: stringResource(R.string.profile_fuel_official_localityUnknown),
-                    settings.capturedAtMs?.let(ViimFormat::shortDate) ?: "—"), fontSize = 12.sp, color = ViimColors.success)
+                    settings.capturedAtMs?.let(ViimFormat::shortDate) ?: "—"), fontSize = 12.sp, color = ViimColors.muted)
             settings.priceSource == FuelPriceSource.OFFICIAL_PUBLIC_DATA -> Text(stringResource(R.string.profile_fuel_official_stale), fontSize = 12.sp, color = ViimColors.warningText)
-            settings.priceSource != FuelPriceSource.USER_PROVIDED -> Text(stringResource(R.string.profile_fuel_unverified), fontSize = 12.sp, color = ViimColors.warningText)
-            !settings.canSnapshotCost(now) -> Text(stringResource(R.string.profile_fuel_stale), fontSize = 12.sp, color = ViimColors.warningText)
+            settings.priceSource == FuelPriceSource.USER_PROVIDED && !settings.canSnapshotCost(now) -> Text(stringResource(R.string.profile_fuel_stale), fontSize = 12.sp, color = ViimColors.warningText)
         }
         feedback?.let { (msg, error) -> Text(stringResource(msg), fontSize = 13.sp, color = if (error) ViimColors.danger else ViimColors.success) }
     }

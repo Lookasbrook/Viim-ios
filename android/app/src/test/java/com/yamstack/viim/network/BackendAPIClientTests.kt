@@ -52,4 +52,40 @@ class BackendAPIClientTests {
         assertThrows(BackendAPIException.InvalidResponse::class.java) { runBlocking { api.sendAlertTest(contact, null, true) } }
         Unit
     }
+    @Test fun sendAlertTestSucceedsWithWamidProviderProofAndCanadianLocalContact() = runBlocking {
+        val canadian = EmergencyContact("Alex", "418 555 0199")
+        val api = client { request ->
+            val buffer = Buffer(); request.body!!.writeTo(buffer)
+            val body = buffer.readUtf8()
+            assertTrue(body.contains("\"contactsConsent\":true"))
+            assertTrue(body.contains("\"+14185550199\""))
+            200 to "{\"status\":\"sent\",\"alertId\":\"alert_1\",\"providerMessageId\":\"wamid.HBgLMTQxODU1NTAxOTk=\"}"
+        }
+        val receipt = api.sendAlertTest(canadian, "Guy", true)
+        assertEquals(AlertDispatchReceipt("alert_1", "wamid.HBgLMTQxODU1NTAxOTk="), receipt)
+    }
+    @Test fun shareLocationSucceedsAndRejectsErrorsAndMissingProviderProof() = runBlocking {
+        val loc = AlertLocation(46.8139, -71.2080, 8.0)
+        val okApi = client { request ->
+            assertEquals("https://api.burktech-ia.com/v1/alerts/location-share", request.url.toString())
+            val buffer = Buffer(); request.body!!.writeTo(buffer)
+            val body = buffer.readUtf8()
+            assertTrue(body.contains("\"contactsConsent\":true"))
+            assertTrue(body.contains("\"latitude\":46.8139"))
+            200 to "{\"status\":\"sent\",\"alertId\":\"loc_1\",\"providerMessageId\":\"wamid.HBgLMjI2NzAwMDAwMDA=\"}"
+        }
+        assertEquals(AlertDispatchReceipt("loc_1", "wamid.HBgLMjI2NzAwMDAwMDA="), okApi.shareLocation(contact, "Guy", loc, true))
+
+        val missingProofApi = client { 200 to "{\"status\":\"sent\",\"alertId\":\"loc_2\"}" }
+        assertThrows(BackendAPIException.InvalidResponse::class.java) { runBlocking { missingProofApi.shareLocation(contact, "Guy", loc, true) } }
+
+        val invalidApi = client { 422 to "{\"error\":\"invalid_contact\"}" }
+        val err422 = assertThrows(BackendAPIException.ApiStatus::class.java) { runBlocking { invalidApi.shareLocation(contact, "Guy", loc, true) } }
+        assertEquals(422, err422.status); assertEquals("invalid_contact", err422.code)
+
+        val unavailApi = client { 503 to "{\"error\":\"newagent_unavailable\"}" }
+        val err503 = assertThrows(BackendAPIException.ApiStatus::class.java) { runBlocking { unavailApi.shareLocation(contact, "Guy", loc, true) } }
+        assertEquals(503, err503.status); assertEquals("newagent_unavailable", err503.code)
+        Unit
+    }
 }

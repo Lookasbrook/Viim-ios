@@ -6,7 +6,7 @@ import kotlin.math.*
 data class ElevationProfile(val gainMeters: Double, val lossMeters: Double, val analyzedDistanceMeters: Double, val coverageRatio: Double)
 
 object ElevationProfileAnalyzer {
-    const val formulaVersion = "elevation-profile-v1-conservative"
+    const val formulaVersion = "elevation-profile-v2-kalman-rts"
     const val minimumCoverageRatio = 0.5
     fun profile(samples: List<LocationSample>, referenceDistanceKm: Double): ElevationProfile? {
         if (!referenceDistanceKm.isFinite() || referenceDistanceKm <= 0) return null
@@ -17,6 +17,11 @@ object ElevationProfileAnalyzer {
                 it.verticalAccuracyMeters.isFinite() && it.verticalAccuracyMeters in 0.0..20.0
         }.sortedBy { it.timestampMs }
         if (points.size < 2) return null
+        // Traces denses (>= 10 points) : filtre Kalman 1D + RTS indexé sur la distance.
+        // Les très petites séquences (< 10 points) conservent le repli conservateur.
+        if (points.size >= 10) {
+            return KalmanTripFilter.filterElevation(points, referenceDistanceKm)
+        }
         var start = points.first(); var previous = start
         var window = 0.0; var analyzed = 0.0; var gain = 0.0; var loss = 0.0
         points.drop(1).forEach { current ->

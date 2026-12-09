@@ -44,13 +44,55 @@ class ViimGraph(private val context: Context) {
     val collisionShadowJournal by lazy { com.yamstack.viim.safety.CollisionShadowJournal(java.io.File(safetyDir, "ViimCollisionShadow.json")) }
     val collisionReviewJournal by lazy { com.yamstack.viim.safety.CollisionShadowReviewJournal(java.io.File(safetyDir, "ViimCollisionShadowReviews.json")) }
     val collisionCoverageJournal by lazy { com.yamstack.viim.safety.CollisionShadowCoverageJournal(java.io.File(safetyDir, "ViimCollisionShadowCoverage.json")) }
+    val vNextModelBundle by lazy { com.yamstack.viim.sensors.ViimVNextModelBundle.loadFromAssets(context.assets) }
+    val vehicleModeDetector by lazy { com.yamstack.viim.sensors.VehicleModeConsistencyDetector(vNextModelBundle) }
     /** Observation seule : aucune alerte, aucun réseau (miroir de `CollisionShadowMonitor`). */
-    val collisionShadowMonitor by lazy { com.yamstack.viim.safety.CollisionShadowMonitor(context.applicationContext, collisionShadowJournal, collisionCoverageJournal) }
+    val collisionShadowMonitor by lazy {
+        com.yamstack.viim.safety.CollisionShadowMonitor(
+            context.applicationContext,
+            collisionShadowJournal,
+            collisionCoverageJournal,
+            vNextModelBundle,
+            vehicleModeDetector
+        )
+    }
     /** Boîte de réception collision durable, sans source, notification ni transport (comme le build iOS). */
     val collisionEventCoordinator by lazy { com.yamstack.viim.safety.CollisionEventCoordinator(com.yamstack.viim.safety.CollisionEventJournal(java.io.File(safetyDir, "ViimCollisionEventInbox.json"))) }
     /** Reconnaissance d'activité passive (preuve de conduite pour la santé de collecte). */
     val motion by lazy { com.yamstack.viim.location.MotionActivityService(context.applicationContext) }
     val profiles = ProfileStore(context.getSharedPreferences("viim_profile", Context.MODE_PRIVATE))
+    val roadSafetyPack by lazy { com.yamstack.viim.sensors.RoadSafetyPack.loadFromAssets(context.assets) }
+    private val ttsSpeaker by lazy { com.yamstack.viim.sensors.RoadCompanionEngine.createAndroidSpeaker(context) }
+    val roadCompanionEngine by lazy {
+        com.yamstack.viim.sensors.RoadCompanionEngine(
+            pack = roadSafetyPack,
+            prefs = context.getSharedPreferences("viim_road_companion", Context.MODE_PRIVATE),
+            voiceSpeaker = ttsSpeaker
+        )
+    }
+    val weatherClient by lazy { com.yamstack.viim.network.WeatherClient() }
+    val roadConditionsPack by lazy { com.yamstack.viim.sensors.RoadConditionsPack.loadFromAssets(context.assets) }
+    val roadConditionsEngine by lazy {
+        com.yamstack.viim.sensors.RoadConditionsEngine(
+            pack = roadConditionsPack,
+            weatherClient = weatherClient,
+            context = context.applicationContext,
+            isVoiceEnabled = { roadCompanionEngine.isVoiceGuidanceEnabled.value },
+            voiceSpeaker = ttsSpeaker
+        )
+    }
+    val autoFuelPriceService by lazy {
+        com.yamstack.viim.fuel.AutoFuelPriceService(
+            profiles = profiles,
+            localityResolver = com.yamstack.viim.fuel.AndroidTripEndpointLocalityResolver(context.applicationContext),
+            onConfigured = { p, f -> io.execute { recorder.configure(p, f) } }
+        )
+    }
+    val sponsoredRepository by lazy {
+        com.yamstack.viim.sponsored.SponsoredContentRepository(
+            prefs = context.getSharedPreferences("viim_sponsored", Context.MODE_PRIVATE)
+        )
+    }
     val vault by lazy { SecureVault.create(context) }
     val backend by lazy { BackendAPIClient() }
     val maintenance by lazy { MaintenanceStore(context.applicationContext.maintenanceDataStore) }
@@ -78,6 +120,21 @@ class ViimApplication : Application() {
                 graph.io.execute { configure(p, f) }
             }
         }
+        // Compagnon de route hors-ligne, météo & tarification automatique selon la région GPS.
+        appScope.launch {
+            graph.sponsoredRepository.refreshIfNeeded()
+        }
+        appScope.launch {
+            combine(
+                com.yamstack.viim.location.LocationTrackingService.latestLocation,
+                graph.profiles.profile
+            ) { loc, profile -> loc to profile }.collect { (loc, profile) ->
+                val vehicle = profile?.vehicle ?: com.yamstack.viim.core.VehicleType.MOTO
+                graph.roadCompanionEngine.evaluate(loc, vehicle)
+                graph.roadConditionsEngine.refreshIfNeeded(loc, vehicle)
+                graph.autoFuelPriceService.syncForLocation(loc, profile)
+            }
+        }
     }
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -88,7 +145,10 @@ class ViimApplication : Application() {
         graph.detector.configure(profile.vehicle)
         // Le type de véhicule doit être connu avant toute activation capteur, même en lancement de fond.
         graph.collisionShadowMonitor.configure(profile.vehicle)
+        graph.vehicleModeDetector.setDeclaredVehicle(profile.vehicle)
     }
 }
+
+typealias ViimAppGraph = ViimGraph
 
 val Context.viim: ViimGraph get() = (applicationContext as ViimApplication).graph

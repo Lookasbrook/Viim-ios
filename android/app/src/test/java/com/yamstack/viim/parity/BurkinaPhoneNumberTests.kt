@@ -15,6 +15,10 @@ class BurkinaPhoneNumberTests {
         assertEquals("+33612345678", BurkinaPhoneNumber.normalize("+33 6 12 34 56 78"))
         assertEquals("+15141234567", BurkinaPhoneNumber.normalize("001 514 123 4567"))
     }
+    @Test fun normalizesLocalCanadianPhoneNumbers() {
+        assertEquals("+14185550199", BurkinaPhoneNumber.normalize("418 555 0199"))
+        assertEquals("+15145550199", BurkinaPhoneNumber.normalize("1 (514) 555-0199"))
+    }
     @Test fun rejectsIncompleteBurkinaPhoneNumber() = assertNull(BurkinaPhoneNumber.normalize("+2267000000"))
     @Test fun rejectsImplausibleNumbers() {
         listOf("", "1234", "+0 123 456 789", "bonjour", "+1234567890123456").forEach { assertNull(BurkinaPhoneNumber.normalize(it)) }

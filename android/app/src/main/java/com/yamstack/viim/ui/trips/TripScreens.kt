@@ -102,36 +102,34 @@ fun TripDetailScreen(trip: StoredTrip, onBack: () -> Unit) {
     }
 }
 
-/** Portage de la carte « Preuve de l'estimation » de `TripDetailView`. */
+/** Carte « Comment c'est calculé » simplifiée dans `TripDetailScreen`. */
 @Composable
 private fun FuelEvidenceCard(trip: StoredTrip, liters: Double) {
     val f = trip.fuel
+    var expanded by remember { mutableStateOf(false) }
     ViimCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.trip_fuelEvidence_title), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            ViimChip(stringResource(R.string.driving_eco_estimatedTag), ChipStyle.WARNING)
+            Text(stringResource(R.string.home_metric_cost_subtotal_label), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text(ViimFormat.approxLiters(liters), fontWeight = FontWeight.Bold, color = ViimColors.navy)
         }
-        trip.fuelProfileName?.let { InfoRow(stringResource(R.string.trip_fuelEvidence_vehicle), it) }
-        f?.fuelProfileLitersPer100Km?.let { InfoRow(stringResource(R.string.trip_fuelEvidence_consumption), String.format(Locale.FRANCE, stringResource(R.string.trip_fuelEvidence_consumptionFormat), it)) }
-        InfoRow(stringResource(R.string.trip_fuelEvidence_referenceResolution), stringResource(when (f?.fuelReferenceResolution) {
-            "bicycleZero" -> R.string.trip_fuelEvidence_reference_bicycle; "officialVariant" -> R.string.trip_fuelEvidence_reference_official
-            "indicativeModel" -> R.string.trip_fuelEvidence_reference_indicative; "calibratedFullTank" -> R.string.trip_fuelEvidence_reference_calibrated
-            else -> R.string.trip_fuelEvidence_reference_legacy }))
-        f?.fuelDynamicsMultiplier?.let { m -> InfoRow(stringResource(R.string.trip_fuelEvidence_dynamics),
-            if (f.fuelDynamicsCoverageRatio != null && m != 1.0) String.format(Locale.FRANCE, stringResource(R.string.trip_fuelEvidence_dynamicsFormat), m) else stringResource(R.string.trip_fuelEvidence_notApplied)) }
-        f?.fuelElevationMultiplier?.let { m -> InfoRow(stringResource(R.string.trip_fuelEvidence_elevation),
-            if (m != 1.0) String.format(Locale.FRANCE, stringResource(R.string.trip_fuelEvidence_dynamicsFormat), m) else stringResource(R.string.trip_fuelEvidence_notApplied)) }
-        InfoRow(stringResource(R.string.trip_fuelEvidence_modeledFuel),
-            if (f?.fuelLitersLowerBound != null && f.fuelLitersUpperBound != null) String.format(Locale.FRANCE, stringResource(R.string.trip_fuelEvidence_modeledFuelRangeFormat), f.fuelLitersLowerBound, f.fuelLitersUpperBound, liters)
-            else String.format(Locale.FRANCE, stringResource(R.string.trip_fuelEvidence_modeledFuelFormat), liters))
-        val currency = trip.fuelCurrency; val cost = f?.fuelCostMinorUnits
-        if (cost != null && currency != null) InfoRow(stringResource(R.string.trip_fuelEvidence_modeledCost),
-            if (f.fuelCostLowerBoundMinorUnits != null && f.fuelCostUpperBoundMinorUnits != null)
-                stringResource(R.string.trip_fuelEvidence_modeledCostRangeFormat, ViimFormat.money(f.fuelCostLowerBoundMinorUnits, currency), ViimFormat.money(f.fuelCostUpperBoundMinorUnits, currency), ViimFormat.money(cost, currency))
-            else ViimFormat.money(cost, currency))
-        InfoRow(stringResource(R.string.trip_fuelEvidence_price), f?.fuelPricePerLiter?.takeIf { currency != null }?.let { "${FuelPriceFormat.text(it)} ${currency!!.code}/L" } ?: stringResource(R.string.trip_fuelEvidence_priceMissing))
-        f?.fuelFormulaVersion?.let { InfoRow(stringResource(R.string.trip_fuelEvidence_formula), it) }
-        Text(stringResource(R.string.trip_fuelEvidence_disclaimer), fontSize = 12.sp, color = ViimColors.muted)
+        val currency = trip.fuelCurrency
+        val cost = f?.fuelCostMinorUnits
+        if (cost != null && currency != null) {
+            InfoRow(stringResource(R.string.trip_fuelEvidence_modeledCost), ViimFormat.approxMoney(cost, currency), ViimColors.green)
+        }
+        TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
+            Text(stringResource(R.string.trip_fuelEvidence_title), fontSize = 13.sp)
+        }
+        if (expanded) {
+            trip.fuelProfileName?.let { InfoRow(stringResource(R.string.trip_fuelEvidence_vehicle), it) }
+            f?.fuelProfileLitersPer100Km?.let { InfoRow(stringResource(R.string.trip_fuelEvidence_consumption), String.format(Locale.FRANCE, stringResource(R.string.trip_fuelEvidence_consumptionFormat), it)) }
+            InfoRow(
+                stringResource(R.string.trip_fuelEvidence_price),
+                f?.fuelPricePerLiter?.takeIf { currency != null }?.let { price ->
+                    "${ViimFormat.money(Math.round(price * currency!!.minorUnitScale), currency)}/L"
+                } ?: stringResource(R.string.trip_fuelEvidence_priceMissing)
+            )
+        }
     }
 }
 

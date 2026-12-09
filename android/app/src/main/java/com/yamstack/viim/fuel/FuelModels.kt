@@ -42,18 +42,28 @@ object OfficialFuelPriceEvidenceContract {
     const val ONTARIO_URL = "https://www.ontario.ca/v1/files/fuel-prices/fueltypesall.csv"
     const val STATCAN_ID = "statistics_canada_table_18_10_0001_01"
     const val STATCAN_URL = "https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1810000101"
+    const val BURKINA_ID = "sonabhy_burkina_regulated_tariff"
+    const val BURKINA_URL = "https://www.sonabhy.bf"
     const val ONTARIO_MAX_AGE_MS = 14L * 24 * 3600 * 1000
     const val STATCAN_MAX_AGE_MS = 60L * 24 * 3600 * 1000
+    const val BURKINA_MAX_AGE_MS = 180L * 24 * 3600 * 1000
 
-    fun maximumAgeMs(identifier: String?): Long? = when (identifier) { ONTARIO_ID -> ONTARIO_MAX_AGE_MS; STATCAN_ID -> STATCAN_MAX_AGE_MS; else -> null }
+    fun maximumAgeMs(identifier: String?): Long? = when (identifier) {
+        ONTARIO_ID -> ONTARIO_MAX_AGE_MS
+        STATCAN_ID -> STATCAN_MAX_AGE_MS
+        BURKINA_ID -> BURKINA_MAX_AGE_MS
+        else -> null
+    }
 
     fun hasTrustedSource(identifier: String?, url: String?): Boolean = when (identifier) {
         ONTARIO_ID -> url == ONTARIO_URL
         STATCAN_ID -> url == STATCAN_URL
+        BURKINA_ID -> url == BURKINA_URL
         else -> false
     }
 
     fun supportsEvidence(identifier: String?, fuelType: VehicleFuelType, locality: String): Boolean {
+        if (identifier == BURKINA_ID) return fuelType.supportsLiquidFuelEstimate
         if (identifier != STATCAN_ID) return true
         return if (FuelText.folded(locality) == "canada") fuelType == VehicleFuelType.GASOLINE || fuelType == VehicleFuelType.GASOLINE_HYBRID else true
     }
@@ -112,8 +122,13 @@ data class FuelSettings(
     private val hasTrustedOfficialEvidence: Boolean get() {
         val type = vehicleFuelType ?: return false
         val loc = locality?.trim() ?: return false
-        return supportedCurrency == SupportedCurrency.CAD && type.supportsLiquidFuelEstimate &&
-            pricePerLiter.isFinite() && pricePerLiter in 0.20..5.00 &&
+        val priceValid = if (sourceIdentifier == OfficialFuelPriceEvidenceContract.BURKINA_ID) {
+            supportedCurrency == SupportedCurrency.XOF && pricePerLiter in 100.0..3000.0
+        } else {
+            supportedCurrency == SupportedCurrency.CAD && pricePerLiter in 0.20..5.00
+        }
+        return priceValid && type.supportsLiquidFuelEstimate &&
+            pricePerLiter.isFinite() &&
             OfficialFuelPriceEvidenceContract.hasTrustedSource(sourceIdentifier, sourceURL) &&
             OfficialFuelPriceEvidenceContract.supportsEvidence(sourceIdentifier, type, loc) &&
             loc.isNotEmpty() && loc.length <= 80 && loc.none { it.isISOControl() }

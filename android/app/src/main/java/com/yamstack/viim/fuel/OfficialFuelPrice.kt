@@ -36,8 +36,15 @@ data class PublicFuelPriceQuote(
         val maxAge = OfficialFuelPriceEvidenceContract.maximumAgeMs(source) ?: return false
         val sourceAge = nowMs - observedAtMs; val retrievalAge = nowMs - retrievedAtMs
         val loc = locality.trim()
-        return countryCode.uppercase() == "CA" && countryCode.uppercase() == country && regionCode.uppercase() in accepted &&
-            requestedFuel == fuelType && currency == SupportedCurrency.CAD && pricePerLiter in 0.20..5.00 &&
+        val countryAndCurrencyOk = if (source == OfficialFuelPriceEvidenceContract.BURKINA_ID) {
+            countryCode.uppercase() == "BF" && country == "BF" &&
+                currency == SupportedCurrency.XOF && pricePerLiter in 100.0..3000.0
+        } else {
+            countryCode.uppercase() == "CA" && country == "CA" && regionCode.uppercase() in accepted &&
+                currency == SupportedCurrency.CAD && pricePerLiter in 0.20..5.00
+        }
+        return countryAndCurrencyOk &&
+            requestedFuel == fuelType &&
             loc.isNotEmpty() && locality.length <= 80 && locality.none(Char::isISOControl) &&
             sourceAge >= -SKEW && sourceAge <= maxAge && retrievalAge >= -SKEW && retrievalAge <= 24 * 3600_000L &&
             observedAtMs <= retrievedAtMs + SKEW &&
@@ -53,10 +60,12 @@ data class PublicFuelPriceQuote(
 
 /** Miroir de `OfficialFuelPriceLookupRoute`. */
 enum class OfficialFuelPriceLookupRoute {
-    ONTARIO_DIRECT, STATISTICS_CANADA_DIRECT, UNAVAILABLE;
+    ONTARIO_DIRECT, STATISTICS_CANADA_DIRECT, BURKINA_REGULATED, UNAVAILABLE;
     companion object {
         fun resolve(countryCode: String, regionCode: String): OfficialFuelPriceLookupRoute {
-            if (countryCode.trim().uppercase() != "CA") return UNAVAILABLE
+            val country = countryCode.trim().uppercase()
+            if (country == "BF") return BURKINA_REGULATED
+            if (country != "CA") return UNAVAILABLE
             return if (regionCode.trim().uppercase() in setOf("ON", "ONTARIO")) ONTARIO_DIRECT else STATISTICS_CANADA_DIRECT
         }
     }
@@ -66,16 +75,74 @@ fun interface OfficialFuelPriceFetching {
     suspend fun fetchCurrentPrice(countryCode: String, regionCode: String, locality: String, fuelType: VehicleFuelType, nowMs: Long): PublicFuelPriceQuote
 }
 
+/** Tarif officiel réglementé SONABHY au Burkina Faso (fonctionne également hors ligne). */
+class BurkinaRegulatedFuelPriceClient : OfficialFuelPriceFetching {
+    override suspend fun fetchCurrentPrice(
+        countryCode: String,
+        regionCode: String,
+        locality: String,
+        fuelType: VehicleFuelType,
+        nowMs: Long
+    ): PublicFuelPriceQuote {
+        if (countryCode.trim().uppercase() != "BF") throw FuelPriceException.Unavailable()
+        val price = when (fuelType) {
+            VehicleFuelType.GASOLINE, VehicleFuelType.GASOLINE_HYBRID ->
+                SUPER_XOF_PER_LITER
+            VehicleFuelType.DIESEL, VehicleFuelType.DIESEL_HYBRID ->
+                GASOIL_XOF_PER_LITER
+            VehicleFuelType.ELECTRIC -> throw FuelPriceException.Unavailable()
+        }
+        val cleanLocality = evidenceLocality(locality)
+        val cleanRegion = regionCode.trim().takeIf { it.isNotEmpty() && it.length <= 80 && it.none(Char::isISOControl) }
+            ?: "BF"
+        val quote = PublicFuelPriceQuote(
+            countryCode = "BF",
+            regionCode = cleanRegion,
+            locality = cleanLocality,
+            fuelType = fuelType,
+            pricePerLiter = price,
+            currency = SupportedCurrency.XOF,
+            // Date d'effet réelle du tarif : il expire honnêtement après BURKINA_MAX_AGE_MS.
+            observedAtMs = TARIFF_EFFECTIVE_AT_MS,
+            retrievedAtMs = nowMs,
+            source = OfficialFuelPriceEvidenceContract.BURKINA_ID,
+            sourceURL = OfficialFuelPriceEvidenceContract.BURKINA_URL
+        )
+        if (!quote.isValid(countryCode, regionCode, fuelType, nowMs)) throw FuelPriceException.InvalidResponse()
+        return quote
+    }
+
+    companion object {
+        // Prix nationaux uniformes fixés par le gouvernement (SONABHY), en vigueur depuis le 10/08/2026 :
+        // gasoil 675 -> 750 FCFA, Super 91 inchangé à 850 FCFA (Sidwaya, APA, Burkina24, août 2026).
+        const val SUPER_XOF_PER_LITER = 850.0
+        const val GASOIL_XOF_PER_LITER = 750.0
+        const val TARIFF_EFFECTIVE_AT_MS = 1_786_320_000_000L // 10/08/2026 00:00 UTC
+
+        fun evidenceLocality(locality: String): String {
+            val norm = FuelText.alnum(locality)
+            return when {
+                "bobo" in norm -> "Bobo-Dioulasso"
+                "ouaga" in norm -> "Ouagadougou"
+                else -> locality.trim().takeIf { it.isNotEmpty() && it.length <= 80 && it.none(Char::isISOControl) }
+                    ?: "Ouagadougou (réf. SONABHY)"
+            }
+        }
+    }
+}
+
 /** Miroir de `OfficialFuelPriceLookupCoordinator` : une localité non couverte est refusée avant tout appel HTTP. */
 class OfficialFuelPriceLookupCoordinator(
     private val ontario: OfficialFuelPriceFetching = OntarioPublicFuelPriceClient(),
-    private val statcan: OfficialFuelPriceFetching = StatisticsCanadaPublicFuelPriceClient()
+    private val statcan: OfficialFuelPriceFetching = StatisticsCanadaPublicFuelPriceClient(),
+    private val burkina: OfficialFuelPriceFetching = BurkinaRegulatedFuelPriceClient()
 ) {
     suspend fun fetchCurrentPrice(countryCode: String, regionCode: String, locality: String, fuelType: VehicleFuelType,
                                   nowMs: Long = System.currentTimeMillis()): PublicFuelPriceQuote =
         when (OfficialFuelPriceLookupRoute.resolve(countryCode, regionCode)) {
             OfficialFuelPriceLookupRoute.ONTARIO_DIRECT -> ontario.fetchCurrentPrice(countryCode, regionCode, locality, fuelType, nowMs)
             OfficialFuelPriceLookupRoute.STATISTICS_CANADA_DIRECT -> statcan.fetchCurrentPrice(countryCode, regionCode, locality, fuelType, nowMs)
+            OfficialFuelPriceLookupRoute.BURKINA_REGULATED -> burkina.fetchCurrentPrice(countryCode, regionCode, locality, fuelType, nowMs)
             OfficialFuelPriceLookupRoute.UNAVAILABLE -> throw FuelPriceException.Unavailable()
         }
 }

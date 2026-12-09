@@ -46,7 +46,7 @@ fun VehiclePhotoThumbnail(type: VehicleType, photo: VehiclePhotoResolution?) {
     }
 }
 
-/** Portage de `VehiclePhotoCreditLine` : auteur (lien source) · licence (lien) · redimensionnée. */
+/** Portage de `VehiclePhotoCreditLine` : auteur (lien source) · licence (lien). */
 @Composable
 fun VehiclePhotoCreditLine(a: VehiclePhotoAttribution) {
     val context = LocalContext.current
@@ -57,8 +57,6 @@ fun VehiclePhotoCreditLine(a: VehiclePhotoAttribution) {
             maxLines = 1, modifier = style.clickable { open(a.sourceURL) }.weight(1f, fill = false))
         Text("·", fontSize = 10.sp, color = ViimColors.muted)
         Text(a.license.displayName, fontSize = 10.sp, color = ViimColors.muted, textDecoration = TextDecoration.Underline, modifier = style.clickable { open(a.license.url) })
-        Text("·", fontSize = 10.sp, color = ViimColors.muted)
-        Text(stringResource(R.string.vehicle_photo_modified), fontSize = 10.sp, color = ViimColors.muted)
     }
 }
 

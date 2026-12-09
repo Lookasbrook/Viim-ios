@@ -1,0 +1,220 @@
+{
+  "version": "1.0.0",
+  "generated_at": "2026-12-09T15:05:00Z",
+  "rules": [
+    {
+      "id": "thunderstorm",
+      "priority": 1,
+      "regions": ["ALL"],
+      "severity": "critical",
+      "title_fr": "Orage actif",
+      "condition": {
+        "thunder": true
+      },
+      "moto_advice_fr": "Orage signalé : reportez le départ à moto ou abritez-vous à distance des arbres.",
+      "car_advice_fr": "Orage actif : allumez les feux, réduisez la vitesse et évitez les rues inondables.",
+      "voice_moto_fr": "Orage actif. Mettez-vous à l'abri.",
+      "voice_car_fr": "Orage actif. Réduisez fortement la vitesse.",
+      "metric_label_template_fr": "Orage · rafales {gust} km/h"
+    },
+    {
+      "id": "freezing_rain_ice",
+      "priority": 2,
+      "regions": ["CA"],
+      "severity": "critical",
+      "title_fr": "Verglas possible",
+      "condition": {
+        "temp_max_c": 1.0,
+        "precip_or_snow_gt": 0.0
+      },
+      "moto_advice_fr": "Risque de verglas : évitez de rouler à moto, adhérence quasi nulle sur les ponts.",
+      "car_advice_fr": "Verglas possible : triplez les distances, freinez et braquez tout en douceur.",
+      "voice_moto_fr": "Verglas possible. Évitez de rouler.",
+      "voice_car_fr": "Verglas possible. Doublez les distances.",
+      "metric_label_template_fr": "{temp} °C · risque de verglas"
+    },
+    {
+      "id": "heavy_rain_flood",
+      "priority": 3,
+      "regions": ["ALL"],
+      "severity": "high",
+      "title_fr": "Forte pluie",
+      "condition": {
+        "precip_min_mm_h": 7.0
+      },
+      "moto_advice_fr": "Forte pluie : évitez les flaques profondes, visière dégagée et freinage progressif.",
+      "car_advice_fr": "Forte pluie : risque d'aquaplanage, allumez les feux et contournez les bas-fonds.",
+      "voice_moto_fr": "Forte pluie. Ralentissez et évitez les flaques.",
+      "voice_car_fr": "Forte pluie. Risque d'aquaplanage.",
+      "metric_label_template_fr": "Pluie {precip} mm/h · forte averse"
+    },
+    {
+      "id": "snow_accumulation",
+      "priority": 4,
+      "regions": ["CA"],
+      "severity": "high",
+      "title_fr": "Neige sur la route",
+      "condition": {
+        "snow_min_cm_h": 0.2
+      },
+      "moto_advice_fr": "Chute de neige : circulation à moto fortement déconseillée.",
+      "car_advice_fr": "Neige active : adaptez la vitesse et méfiez-vous des congères et bretelles.",
+      "voice_moto_fr": "Chute de neige. Prudence maximale.",
+      "voice_car_fr": "Neige active. Gardez vos distances.",
+      "metric_label_template_fr": "Neige · {temp} °C"
+    },
+    {
+      "id": "harmattan_dust_bf",
+      "priority": 5,
+      "regions": ["BF"],
+      "severity": "high",
+      "title_fr": "Harmattan · poussière dense",
+      "condition": {
+        "dust_min_ug_m3": 150.0
+      },
+      "moto_advice_fr": "Poussière dense : visière fermée, feu allumé et prudence accrue aux intersections.",
+      "car_advice_fr": "Harmattan dense : allumez les feux de croisement et anticipez les deux-roues.",
+      "voice_moto_fr": "Poussière dense. Allumez vos feux.",
+      "voice_car_fr": "Visibilité réduite. Allumez vos feux.",
+      "metric_label_template_fr": "Harmattan · visibilité {vis_m} m"
+    },
+    {
+      "id": "fog_low_visibility",
+      "priority": 5,
+      "regions": ["ALL"],
+      "severity": "high",
+      "title_fr": "Brouillard · visibilité réduite",
+      "condition": {
+        "visibility_max_m": 1000.0
+      },
+      "moto_advice_fr": "Brouillard : feu avant allumé, gilet visible et vitesse adaptée.",
+      "car_advice_fr": "Brouillard : feux de croisement et antibrouillard, gardez une marge large.",
+      "voice_moto_fr": "Brouillard. Réduisez la vitesse.",
+      "voice_car_fr": "Brouillard. Allumez vos feux.",
+      "metric_label_template_fr": "Visibilité {vis_m} m"
+    },
+    {
+      "id": "strong_wind_gusts",
+      "priority": 6,
+      "regions": ["ALL"],
+      "severity": "moderate",
+      "title_fr": "Rafales de vent",
+      "condition": {
+        "gust_min_kmh": 45.0,
+        "or_wind_min_kmh": 35.0
+      },
+      "moto_advice_fr": "Fortes rafales : tenez fermement le guidon, méfiez-vous des zones découvertes.",
+      "car_advice_fr": "Fortes rafales : tenez votre voie lors des dépassements de poids lourds.",
+      "voice_moto_fr": "Fortes rafales. Tenez bien votre voie.",
+      "voice_car_fr": "Fortes rafales. Prudence près des camions.",
+      "metric_label_template_fr": "Rafales à {gust} km/h"
+    },
+    {
+      "id": "moderate_rain",
+      "priority": 7,
+      "regions": ["ALL"],
+      "severity": "moderate",
+      "title_fr": "Chaussée mouillée",
+      "condition": {
+        "precip_min_mm_h": 0.4
+      },
+      "moto_advice_fr": "Pluie ou chaussée mouillée : évitez bandes blanches et plaques métalliques.",
+      "car_advice_fr": "Pluie signalée : allumez les feux de croisement et allongez les freinages.",
+      "voice_moto_fr": "Chaussée mouillée. Freinez en douceur.",
+      "voice_car_fr": "Chaussée mouillée. Gardez vos distances.",
+      "metric_label_template_fr": "Pluie · {temp} °C"
+    },
+    {
+      "id": "likely_rain",
+      "priority": 8,
+      "regions": ["ALL"],
+      "severity": "moderate",
+      "title_fr": "Pluie probable",
+      "condition": {
+        "precip_prob_1h_min": 65
+      },
+      "moto_advice_fr": "Averses probables dans l'heure : prévoyez un imperméable et anticipez des freinages plus longs.",
+      "car_advice_fr": "Averses probables dans l'heure : gardez une marge supplémentaire si la pluie débute.",
+      "voice_moto_fr": "Pluie probable prochainement. Restez vigilant.",
+      "voice_car_fr": "Pluie probable prochainement. Anticipez vos distances.",
+      "metric_label_template_fr": "Pluie probable · {temp} °C"
+    },
+    {
+      "id": "extreme_cold_ca",
+      "priority": 9,
+      "regions": ["CA"],
+      "severity": "moderate",
+      "title_fr": "Froid intense",
+      "condition": {
+        "feels_like_max_c": -18.0
+      },
+      "moto_advice_fr": "Froid intense : risque de perte d'adhérence sur bitume gelé et fatigue rapide.",
+      "car_advice_fr": "Froid intense : pneus plus rigides au départ et plaques de glace possibles aux carrefours.",
+      "voice_moto_fr": "Froid intense. Adhérence réduite.",
+      "voice_car_fr": "Froid intense. Méfiez-vous du verglas.",
+      "metric_label_template_fr": "Ressenti {feels} °C"
+    },
+    {
+      "id": "extreme_heat_bf",
+      "priority": 10,
+      "regions": ["BF"],
+      "severity": "moderate",
+      "title_fr": "Forte chaleur",
+      "condition": {
+        "temp_min_c": 40.0
+      },
+      "moto_advice_fr": "Forte chaleur : hydratez-vous avant de partir et restez vigilant face à la fatigue.",
+      "car_advice_fr": "Forte chaleur : vérifiez la pression des pneus et faites des pauses régulières.",
+      "voice_moto_fr": "Forte chaleur. Pensez à vous hydrater.",
+      "voice_car_fr": "Forte chaleur. Faites des pauses.",
+      "metric_label_template_fr": "{temp} °C · forte chaleur"
+    },
+    {
+      "id": "night_low_light",
+      "priority": 11,
+      "regions": ["ALL"],
+      "severity": "info",
+      "title_fr": "Conduite de nuit",
+      "condition": {
+        "is_daylight": false
+      },
+      "moto_advice_fr": "Conduite de nuit : vérifiez vos feux et portez des éléments réfléchissants.",
+      "car_advice_fr": "Conduite de nuit : surveillez les piétons, vélos et deux-roues peu éclairés.",
+      "voice_moto_fr": "Conduite de nuit. Restez visible.",
+      "voice_car_fr": "Conduite de nuit. Attention aux usagers vulnérables.",
+      "metric_label_template_fr": "Nuit · visibilité réduite"
+    }
+  ],
+  "clear_conditions": {
+    "title_fr": "Conditions favorables",
+    "moto_advice_fr": "Météo calme et bonne visibilité : gardez une marge de sécurité aux intersections.",
+    "car_advice_fr": "Météo dégagée : maintenez une allure régulière et surveillez les angles morts."
+  },
+  "offline_seasonal_fallbacks": {
+    "BF_RAINY": {
+      "title_fr": "Saison des pluies",
+      "moto_advice_fr": "Saison des pluies : soyez prudent en cas d'averse et évitez les bas-fonds.",
+      "car_advice_fr": "Saison des pluies : méfiez-vous des chaussées glissantes lors des averses."
+    },
+    "BF_HARMATTAN": {
+      "title_fr": "Saison de l'Harmattan",
+      "moto_advice_fr": "Saison de l'Harmattan : la poussière peut réduire la visibilité par moments.",
+      "car_advice_fr": "Saison de l'Harmattan : restez prêt à allumer les feux si la visibilité baisse."
+    },
+    "BF_DRY": {
+      "title_fr": "Temps sec",
+      "moto_advice_fr": "Temps sec : hydratez-vous bien et gardez vos distances sur les axes chargés.",
+      "car_advice_fr": "Temps sec : anticipez les changements de file aux heures de pointe."
+    },
+    "CA_WINTER": {
+      "title_fr": "Conditions hivernales",
+      "moto_advice_fr": "Période froide : surveillez le gel matinal et les résidus d'abrasifs.",
+      "car_advice_fr": "Période hivernale : gardez des distances larges sur ponts et bretelles."
+    },
+    "CA_CLEAR": {
+      "title_fr": "Conditions de saison",
+      "moto_advice_fr": "Prudence aux intersections et sur les marquages au sol.",
+      "car_advice_fr": "Gardez une marge de freinage confortable et surveillez vos angles morts."
+    }
+  }
+}

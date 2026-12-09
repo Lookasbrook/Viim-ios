@@ -2,6 +2,8 @@ package com.yamstack.viim.core
 
 import kotlin.math.*
 import com.yamstack.viim.sensors.DrivingDynamicsAnalyzer
+import com.yamstack.viim.sensors.KalmanTripFilter
+import com.yamstack.viim.sensors.ViimVNextModelBundle
 
 /** Règles volontairement identiques aux seuils définis dans TripReliability.swift. */
 object TripQualityEngine {
@@ -39,6 +41,25 @@ object ScoreEngine {
     const val version = "score-speed-fluidity-eco-v6-coverage"
     const val minimumTemporalCoverageRatio = 0.80
 
+    fun maxSpeed(samples: List<LocationSample>, vehicle: VehicleType): Double? {
+        val accurate = samples.filter {
+            it.speedKmh.isFinite() && it.speedKmh >= 0 &&
+                it.horizontalAccuracyMeters in 0f..TripQualityEngine.maximumSpeedAccuracyMeters &&
+                it.speedAccuracyMetersPerSecond != null &&
+                it.speedAccuracyMetersPerSecond in 0f..TripQualityEngine.maximumReportedSpeedAccuracy
+        }.sortedBy { it.timestampMs }
+        if (accurate.isEmpty()) return null
+        if (accurate.size >= 5 && accurate.last().timestampMs > accurate.first().timestampMs) {
+            val filtered = KalmanTripFilter.filter1DSpeed(
+                accurate,
+                vehicle,
+                ViimVNextModelBundle.defaultKalmanParams(vehicle)
+            )
+            if (filtered.maxSpeedKmh != null) return filtered.maxSpeedKmh
+        }
+        return accurate.filter { it.speedKmh <= vehicle.maximumReasonableSpeedKmh }.maxOfOrNull { it.speedKmh }
+    }
+
     fun scores(samples: List<LocationSample>, vehicle: VehicleType, startMs: Long, endMs: Long, distanceKm: Double): TripScores {
         val duration = (endMs.toDouble() - startMs.toDouble()) / 1000.0
         if (!duration.isFinite() || duration <= 0) return TripScores.unavailable
@@ -49,6 +70,10 @@ object ScoreEngine {
                 it.speedAccuracyMetersPerSecond != null && it.speedAccuracyMetersPerSecond in 0f..TripQualityEngine.maximumReportedSpeedAccuracy
         }.sortedBy { it.timestampMs }
         if (valid.size < 2) return TripScores.unavailable
+        val smoothedByTs = if (valid.size >= 5 && valid.last().timestampMs > valid.first().timestampMs) {
+            KalmanTripFilter.filter1DSpeed(valid, vehicle, ViimVNextModelBundle.defaultKalmanParams(vehicle))
+                .filteredSpeeds.associate { it.timestampMs to it.vMs * 3.6 }
+        } else emptyMap()
         var analyzed = 0.0
         var overspeed = 0.0
         var excessIntegral = 0.0
@@ -57,7 +82,9 @@ object ScoreEngine {
             val interval = (current.timestampMs.toDouble() - previous.timestampMs.toDouble()) / 1000.0
             val receiptInterval = (current.receivedAtMs.toDouble() - previous.receivedAtMs.toDouble()) / 1000.0
             if (interval !in 0.4..30.0 || receiptInterval !in 0.0..30.0) return@forEach
-            val averageSpeed = (previous.speedKmh + current.speedKmh) / 2
+            val prevSpd = smoothedByTs[previous.timestampMs] ?: previous.speedKmh
+            val curSpd = smoothedByTs[current.timestampMs] ?: current.speedKmh
+            val averageSpeed = (prevSpd + curSpd) / 2
             analyzed += interval
             if (averageSpeed > threshold) {
                 overspeed += interval

@@ -48,7 +48,8 @@ class FuelPriceGeographyTest {
     }
 
     @Test fun routeAndMarketsAreResolvedLocally() {
-        assertEquals(OfficialFuelPriceLookupRoute.UNAVAILABLE, OfficialFuelPriceLookupRoute.resolve("BF", "Centre"))
+        assertEquals(OfficialFuelPriceLookupRoute.BURKINA_REGULATED, OfficialFuelPriceLookupRoute.resolve("BF", "Centre"))
+        assertEquals(OfficialFuelPriceLookupRoute.UNAVAILABLE, OfficialFuelPriceLookupRoute.resolve("US", "NY"))
         assertEquals(OfficialFuelPriceLookupRoute.ONTARIO_DIRECT, OfficialFuelPriceLookupRoute.resolve("ca", "Ontario"))
         assertEquals(OfficialFuelPriceLookupRoute.STATISTICS_CANADA_DIRECT, OfficialFuelPriceLookupRoute.resolve("CA", "QC"))
         assertEquals("Sudbury", OntarioPublicFuelPriceClient.evidenceLocality("Greater Sudbury"))
@@ -59,9 +60,36 @@ class FuelPriceGeographyTest {
 
     @Test fun unqualifiedCountryIsRefusedBeforeAnyNetworkCall() = runBlocking {
         var called = false
-        val c = OfficialFuelPriceLookupCoordinator({ _, _, _, _, _ -> called = true; error("no") }, { _, _, _, _, _ -> called = true; error("no") })
-        assertThrows(FuelPriceException.Unavailable::class.java) { runBlocking { c.fetchCurrentPrice("BF", "Centre", "Ouagadougou", VehicleFuelType.GASOLINE) } }
+        val c = OfficialFuelPriceLookupCoordinator(
+            { _, _, _, _, _ -> called = true; error("no") },
+            { _, _, _, _, _ -> called = true; error("no") },
+            { _, _, _, _, _ -> called = true; error("no") }
+        )
+        assertThrows(FuelPriceException.Unavailable::class.java) { runBlocking { c.fetchCurrentPrice("US", "NY", "New York", VehicleFuelType.GASOLINE) } }
         assertFalse(called)
+    }
+
+    @Test fun burkinaRegulatedTariffResolvesOfflineAndMatchesNationalTrips() = runBlocking {
+        val now = 1_796_000_000_000L // déc. 2026, dans la période de validité du tarif
+        val client = BurkinaRegulatedFuelPriceClient()
+        val gasQuote = client.fetchCurrentPrice("BF", "Centre", "Ouagadougou", VehicleFuelType.GASOLINE, now)
+        assertEquals(850.0, gasQuote.pricePerLiter, 1e-6)
+        assertEquals(SupportedCurrency.XOF, gasQuote.currency)
+        assertEquals(OfficialFuelPriceEvidenceContract.BURKINA_ID, gasQuote.source)
+        assertTrue(gasQuote.isValid("BF", "Centre", VehicleFuelType.GASOLINE, now))
+
+        val dieselQuote = client.fetchCurrentPrice("BF", "Hauts-Bassins", "Bobo-Dioulasso", VehicleFuelType.DIESEL, now)
+        assertEquals(750.0, dieselQuote.pricePerLiter, 1e-6)
+        // Tarif périmé (plus de 180 jours après la date d'effet) : il n'est plus présenté comme valide.
+        val expired = client.fetchCurrentPrice("BF", "Centre", "Ouagadougou", VehicleFuelType.GASOLINE, now).isValid("BF", "Centre", VehicleFuelType.GASOLINE, 2_000_000_000_000L)
+        assertFalse(expired)
+
+        val settings = gasQuote.toSettings(FuelPriceLocationEvidence.of("BF", "Centre", "Ouagadougou", now))
+        assertTrue(settings.canSnapshotCost(now))
+        // Un trajet entre deux villes burkinabè correspond au tarif national SONABHY
+        assertNotNull(match(settings, loc("BF", "Centre", "Ouagadougou"), loc("BF", "Hauts-Bassins", "Bobo-Dioulasso")))
+        // Mais un trajet quittant le BF ne correspond pas
+        assertNull(match(settings, loc("BF", "Centre", "Ouagadougou"), loc("CA", "QC", "Montréal")))
     }
 
     @Test fun ontarioCsvPicksLatestRowAndAveragesTorontoColumns() {

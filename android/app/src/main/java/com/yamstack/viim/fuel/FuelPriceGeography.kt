@@ -50,6 +50,7 @@ object FuelPriceGeographyMatcher {
     private fun covered(e: TripEndpointLocality, s: FuelSettings): Boolean {
         val id = s.sourceIdentifier ?: return false; val evidence = s.locality ?: return false
         when (id) {
+            OfficialFuelPriceEvidenceContract.BURKINA_ID -> return e.countryCode == "BF"
             OfficialFuelPriceEvidenceContract.ONTARIO_ID -> { if (e.countryCode != "CA" || !isOntario(e.regionCode)) return false; if (FuelText.alnum(evidence) == "ontario") return true }
             OfficialFuelPriceEvidenceContract.STATCAN_ID -> { if (e.countryCode != "CA") return false; if (FuelText.alnum(evidence) == "canada") return true }
             else -> return false
@@ -59,6 +60,9 @@ object FuelPriceGeographyMatcher {
     }
 
     private fun canonical(id: String, country: String, region: String, locality: String): String? {
+        if (id == OfficialFuelPriceEvidenceContract.BURKINA_ID) {
+            return if (country.uppercase() == "BF") BurkinaRegulatedFuelPriceClient.evidenceLocality(locality) else null
+        }
         if (country.uppercase() != "CA") return null
         return when (id) {
             OfficialFuelPriceEvidenceContract.ONTARIO_ID -> if (isOntario(region)) OntarioPublicFuelPriceClient.evidenceLocality(locality) else null
@@ -82,6 +86,7 @@ object FuelPriceLookupPolicy {
             !FuelPriceGeographyMatcher.acquisitionMatchesPrice(s) || country == null || region == null || locality == null) return false
         val cached = FuelText.alnum(s.locality ?: return false); val c = country.trim().uppercase()
         return when (s.sourceIdentifier) {
+            OfficialFuelPriceEvidenceContract.BURKINA_ID -> c == "BF"
             OfficialFuelPriceEvidenceContract.ONTARIO_ID -> c == "CA" && FuelText.alnum(region) in setOf("on", "ontario") &&
                 (cached == "ontario" || cached == FuelText.alnum(OntarioPublicFuelPriceClient.evidenceLocality(locality)))
             OfficialFuelPriceEvidenceContract.STATCAN_ID -> c == "CA" && cached == FuelText.alnum(StatisticsCanadaPublicFuelPriceClient.evidenceLocality(region, locality))

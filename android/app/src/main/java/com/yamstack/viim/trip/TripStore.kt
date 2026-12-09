@@ -8,6 +8,8 @@ import com.yamstack.viim.sensors.ElevationProfileAnalyzer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.time.Instant
+import java.time.ZoneId
 import java.util.UUID
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -59,7 +61,8 @@ data class StoredTrip(
     val validSegmentCount: Int? = null,
     val rejectedSegmentCount: Int? = null,
     val qualityFormulaVersion: String? = null,
-    val scoreFormulaVersion: String? = null
+    val scoreFormulaVersion: String? = null,
+    val role: TripRole = TripRole.CONDUCTEUR
 ) {
     val fuelCurrency get() = fuel?.fuelCurrencyCode?.let(SupportedCurrency::fromCode)
     /** Miroir de `TripRecord.isTrustedForDisplay`. */
@@ -84,7 +87,11 @@ data class DrivingSummary(
     val fuelCurrency: SupportedCurrency? = null,
     val fuelEligibleTripCount: Int = 0,
     val fuelCostEligibleTripCount: Int = 0,
-    val completeScoreTripCount: Int = 0
+    val completeScoreTripCount: Int = 0,
+    val fuelEligibleKm: Double = 0.0,
+    val fuelCostEligibleKm: Double = 0.0,
+    val nightDurationSec: Int = 0,
+    val nightTripCount: Int = 0
 ) {
     val fuelCoverageRatio: Double? get() = if (includedTripCount > 0) (fuelEligibleTripCount.toDouble() / includedTripCount).coerceIn(0.0, 1.0) else null
     val fuelCostCoverageRatio: Double? get() = if (includedTripCount > 0) (fuelCostEligibleTripCount.toDouble() / includedTripCount).coerceIn(0.0, 1.0) else null
@@ -174,7 +181,10 @@ class TripStore(private val db: ViimDatabase, private val now: () -> Long = Syst
     }
 
     fun fetchTrips(sinceMs: Long? = null): List<StoredTrip> = (if (sinceMs == null) dao.all() else dao.since(sinceMs)).map(::record)
-    fun fetchSummary(sinceMs: Long? = null): DrivingSummary = summary(fetchTrips(sinceMs))
+    fun fetchTripsBetween(startMs: Long, endMs: Long): List<StoredTrip> = dao.between(startMs, endMs).map(::record)
+    fun fetchSummary(sinceMs: Long? = null, zoneId: ZoneId = ZoneId.systemDefault()): DrivingSummary = summary(fetchTrips(sinceMs), zoneId)
+    fun summaryBetween(startMs: Long, endMs: Long, zoneId: ZoneId = ZoneId.systemDefault()): DrivingSummary = summary(fetchTripsBetween(startMs, endMs), zoneId)
+    fun updateTripRole(tripId: String, role: TripRole): Boolean = dao.updateRole(tripId, role.storageValue) > 0
     fun unsyncedTrips(): List<StoredTrip> = dao.unsynced().map(::record)
     fun markSynced(ids: List<String>) { if (ids.isNotEmpty()) dao.markSynced(ids) }
 
@@ -186,7 +196,8 @@ class TripStore(private val db: ViimDatabase, private val now: () -> Long = Syst
             QualityConfidence.fromStorage(e.qualityConfidence), e.qualityScore, e.coverageRatio,
             visible[0], visible[1], visible[2], visible[4], points, e.includedInSummary, e.fuelLiters, e.synced,
             e.fuelProfileName, e.fuel, e.gpsAccuracyAvg, e.gpsAccuracyP95, e.maxSampleGapSec, e.p95SampleGapSec,
-            e.validSegmentCount?.toInt(), e.rejectedSegmentCount?.toInt(), e.qualityFormulaVersion, e.scoreFormulaVersion)
+            e.validSegmentCount?.toInt(), e.rejectedSegmentCount?.toInt(), e.qualityFormulaVersion, e.scoreFormulaVersion,
+            TripRole.fromStorage(e.role) ?: TripRole.CONDUCTEUR)
     }
 
     companion object {
@@ -198,27 +209,67 @@ class TripStore(private val db: ViimDatabase, private val now: () -> Long = Syst
             else -> false
         }
 
-        /** Portage de `TripStore.summary(from:)` : coûts additionnés seulement dans une devise unique. */
-        fun summary(trips: List<StoredTrip>): DrivingSummary {
+        internal fun nightOverlapSeconds(startMs: Long, endMs: Long, durationSec: Long, zoneId: ZoneId): Int {
+            if (durationSec <= 0L) return 0
+            if (endMs <= startMs) {
+                val h = Instant.ofEpochMilli(startMs).atZone(zoneId).hour
+                return if (h >= 19 || h < 6) durationSec.toInt() else 0
+            }
+            val startZdt = Instant.ofEpochMilli(startMs).atZone(zoneId)
+            val endZdt = Instant.ofEpochMilli(endMs).atZone(zoneId)
+            var day = startZdt.toLocalDate().minusDays(1)
+            val endDate = endZdt.toLocalDate().plusDays(1)
+            var nightOverlapMs = 0L
+            while (!day.isAfter(endDate)) {
+                val eveningStart = day.atTime(19, 0).atZone(zoneId).toInstant().toEpochMilli()
+                val morningEnd = day.plusDays(1).atTime(6, 0).atZone(zoneId).toInstant().toEpochMilli()
+                val lo = maxOf(startMs, eveningStart)
+                val hi = minOf(endMs, morningEnd)
+                if (hi > lo) nightOverlapMs += (hi - lo)
+                day = day.plusDays(1)
+            }
+            val spanMs = (endMs - startMs).coerceAtLeast(1L)
+            val ratio = (nightOverlapMs.toDouble() / spanMs).coerceIn(0.0, 1.0)
+            return (ratio * durationSec).roundToInt().coerceIn(0, durationSec.toInt())
+        }
+
+        /**
+         * Portage de `TripStore.summary(from:)` : coûts additionnés seulement dans une devise unique.
+         * Les trajets marqués `PASSAGER_TRANSPORT` sont exclus des notes et du carburant/coût,
+         * tout en conservant le total des kilomètres et du nombre de trajets.
+         */
+        fun summary(trips: List<StoredTrip>, zoneId: ZoneId = ZoneId.systemDefault()): DrivingSummary {
             val included = trips.filter { it.includedInSummary }
+            val driverIncluded = included.filter { it.role != TripRole.PASSAGER_TRANSPORT }
             fun avg(values: List<Int>) = if (values.isEmpty()) null else (values.sum().toDouble() / values.size).roundToInt()
-            val fuelTrips = included.filter { it.fuelLiters != null }
+            val fuelTrips = driverIncluded.filter { it.fuelLiters != null }
             val lower = fuelTrips.mapNotNull { it.fuel?.fuelLitersLowerBound }; val upper = fuelTrips.mapNotNull { it.fuel?.fuelLitersUpperBound }
-            val costs = included.mapNotNull { t -> val a = t.fuel?.fuelCostMinorUnits; val c = t.fuelCurrency; if (a != null && c != null) Triple(a, t.fuel, c) else null }
-            val currency = costs.map { it.third }.toSet().singleOrNull()
-            val lowerCosts = costs.mapNotNull { it.second?.fuelCostLowerBoundMinorUnits }; val upperCosts = costs.mapNotNull { it.second?.fuelCostUpperBoundMinorUnits }
-            return DrivingSummary(trips.size, included.size, included.sumOf { it.distanceKm }, included.sumOf { it.durationSec },
-                avg(included.mapNotNull { it.score }), avg(included.mapNotNull { it.speedScore }),
-                avg(included.mapNotNull { it.fluidityScore }), avg(included.mapNotNull { it.ecoScore }),
-                included.count { it.score != null }, if (fuelTrips.isEmpty()) null else fuelTrips.sumOf { it.fuelLiters!! },
+            data class CostEntry(val minor: Long, val fuel: TripFuelSnapshot?, val currency: SupportedCurrency, val km: Double)
+            val costs = driverIncluded.mapNotNull { t ->
+                val a = t.fuel?.fuelCostMinorUnits; val c = t.fuelCurrency
+                if (a != null && c != null) CostEntry(a, t.fuel, c, t.distanceKm) else null
+            }
+            val currency = costs.map { it.currency }.toSet().singleOrNull()
+            val lowerCosts = costs.mapNotNull { it.fuel?.fuelCostLowerBoundMinorUnits }; val upperCosts = costs.mapNotNull { it.fuel?.fuelCostUpperBoundMinorUnits }
+            val nightDurations = included.map { nightOverlapSeconds(it.startMs, it.endMs, it.durationSec, zoneId) }
+            return DrivingSummary(
+                trips.size, included.size, included.sumOf { it.distanceKm }, included.sumOf { it.durationSec },
+                avg(driverIncluded.mapNotNull { it.score }), avg(driverIncluded.mapNotNull { it.speedScore }),
+                avg(driverIncluded.mapNotNull { it.fluidityScore }), avg(driverIncluded.mapNotNull { it.ecoScore }),
+                driverIncluded.count { it.score != null }, if (fuelTrips.isEmpty()) null else fuelTrips.sumOf { it.fuelLiters!! },
                 included.count { !it.synced },
                 fuelLitersLowerBound = if (fuelTrips.isNotEmpty() && lower.size == fuelTrips.size) lower.sum() else null,
                 fuelLitersUpperBound = if (fuelTrips.isNotEmpty() && upper.size == fuelTrips.size) upper.sum() else null,
-                fuelCostMinorUnits = currency?.let { costs.sumOf { it.first } },
+                fuelCostMinorUnits = currency?.let { costs.sumOf { it.minor } },
                 fuelCostLowerBoundMinorUnits = if (currency != null && lowerCosts.size == costs.size) lowerCosts.sum() else null,
                 fuelCostUpperBoundMinorUnits = if (currency != null && upperCosts.size == costs.size) upperCosts.sum() else null,
                 fuelCurrency = currency, fuelEligibleTripCount = fuelTrips.size, fuelCostEligibleTripCount = costs.size,
-                completeScoreTripCount = included.count { it.score != null && it.speedScore != null && it.fluidityScore != null && it.ecoScore != null })
+                completeScoreTripCount = driverIncluded.count { it.score != null && it.speedScore != null && it.fluidityScore != null && it.ecoScore != null },
+                fuelEligibleKm = fuelTrips.sumOf { it.distanceKm },
+                fuelCostEligibleKm = if (currency != null) costs.sumOf { it.km } else 0.0,
+                nightDurationSec = nightDurations.sum(),
+                nightTripCount = nightDurations.count { it > 0 }
+            )
         }
 
         /** Seul le vélo a un profil par défaut (zéro carburant), comme iOS. */
@@ -248,14 +299,11 @@ class TripStore(private val db: ViimDatabase, private val now: () -> Long = Syst
                 fuelPriceLocality = settings.locality)
         }
 
-        /** Portage de `maxSpeedForStorage` : vitesse fiable, sinon valeur d'affichage héritée. */
+        /** Portage de `maxSpeedForStorage` : vitesse filtrée Kalman sur traces denses, sinon valeur d'affichage héritée. */
         fun maxSpeedForStorage(samples: List<LocationSample>, vehicle: VehicleType): Double {
             val limit = vehicle.maximumReasonableSpeedKmh
-            val reliable = samples.filter {
-                it.speedKmh.isFinite() && it.speedKmh in 0.0..limit && it.horizontalAccuracyMeters in 0f..50f &&
-                    it.speedAccuracyMetersPerSecond != null && it.speedAccuracyMetersPerSecond in 0f..3f
-            }.maxOfOrNull { it.speedKmh }
-            if (reliable != null) return reliable
+            val kalmanMax = ScoreEngine.maxSpeed(samples, vehicle)
+            if (kalmanMax != null) return kalmanMax
             return samples.filter { it.horizontalAccuracyMeters in 0f..50f && it.speedKmh.isFinite() && it.speedKmh in 0.0..limit }
                 .maxOfOrNull { it.speedKmh } ?: 0.0
         }

@@ -149,6 +149,25 @@ fun CollisionCalibrationReviewContent() {
                 Text(ViimFormat.tripDate(c.impactAtMs), fontSize = 12.sp, color = ViimColors.muted)
                 Text(String.format(Locale.FRANCE, stringResource(R.string.assistance_collisionCalibration_peakG), c.peakUserAccelerationG), fontSize = 12.sp)
                 Text(String.format(Locale.FRANCE, stringResource(R.string.assistance_collisionCalibration_speedLoss), c.speedLossKmh), fontSize = 12.sp)
+                c.predictedProbability?.let { prob ->
+                    Text(
+                        String.format(
+                            Locale.FRANCE,
+                            stringResource(R.string.assistance_collisionCalibration_vnextProb),
+                            prob * 100.0,
+                            c.severityTier ?: "--"
+                        ),
+                        fontSize = 12.sp,
+                        color = ViimColors.navy
+                    )
+                }
+                c.gravityTiltChangeDeg?.let { tilt ->
+                    Text(String.format(Locale.FRANCE, stringResource(R.string.assistance_collisionCalibration_vnextTilt), tilt), fontSize = 12.sp, color = ViimColors.muted)
+                }
+                c.gpsDropoutPost?.let { dropout ->
+                    val yesNo = stringResource(if (dropout) R.string.assistance_collisionCalibration_yes else R.string.assistance_collisionCalibration_no)
+                    Text(stringResource(R.string.assistance_collisionCalibration_vnextGpsDropout, yesNo), fontSize = 12.sp, color = ViimColors.muted)
+                }
                 Text(stringResource(R.string.assistance_collisionCalibration_labelAction), fontWeight = FontWeight.SemiBold)
                 CollisionShadowReviewLabel.entries.forEach { label ->
                     TextButton(onClick = {

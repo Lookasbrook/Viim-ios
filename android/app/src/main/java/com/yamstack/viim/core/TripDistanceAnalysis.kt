@@ -1,5 +1,6 @@
 package com.yamstack.viim.core
 
+import com.yamstack.viim.sensors.KalmanTripFilter
 import kotlin.math.*
 
 data class TripDistanceAnalysis(val distanceMeters: Double, val validSegments: Int, val rejectedSegments: Int)
@@ -12,6 +13,14 @@ object TripDistanceCalculator {
 
     fun analyze(samples: List<LocationSample>, vehicle: VehicleType): TripDistanceAnalysis {
         val valid = validSamples(samples)
+        if (valid.size >= 5 && valid.last().timestampMs > valid.first().timestampMs) {
+            val filtered = KalmanTripFilter.filterTrip(valid, vehicle)
+            return TripDistanceAnalysis(
+                distanceMeters = filtered.distanceMeters,
+                validSegments = filtered.acceptedPositionSegments,
+                rejectedSegments = filtered.rejectedPositionOutliers
+            )
+        }
         var anchor = valid.firstOrNull() ?: return TripDistanceAnalysis(0.0, 0, 0)
         var distance = 0.0; var accepted = 0; var rejected = 0
         valid.drop(1).forEach { current ->

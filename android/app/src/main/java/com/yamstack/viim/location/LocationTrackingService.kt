@@ -134,6 +134,9 @@ class LocationTrackingService : Service() {
     private fun publishPhase() {
         val graph = viim
         _phase.value = graph.detector.phase
+        _activeTripSnapshot.value = graph.detector.activeTrip?.let {
+            ActiveTripSnapshot(it.startedAtMs, it.distanceMeters)
+        }
         graph.collisionShadowMonitor.setActiveTrip(graph.detector.activeTrip?.let { com.yamstack.viim.safety.CollisionShadowTripContext(it.id, it.startedAtMs) })
     }
 
@@ -141,6 +144,8 @@ class LocationTrackingService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL_ID, getString(R.string.tracking_channel), NotificationManager.IMPORTANCE_LOW))
     }
+
+    data class ActiveTripSnapshot(val startedAtMs: Long, val distanceMeters: Double)
 
     companion object {
         private const val CHANNEL_ID = "viim_location_tracking"
@@ -152,6 +157,8 @@ class LocationTrackingService : Service() {
         val latestLocation: StateFlow<LocationSample?> = _latestLocation
         private val _phase = MutableStateFlow(TripPhase.IDLE)
         val phase: StateFlow<TripPhase> = _phase
+        private val _activeTripSnapshot = MutableStateFlow<ActiveTripSnapshot?>(null)
+        val activeTripSnapshot: StateFlow<ActiveTripSnapshot?> = _activeTripSnapshot
         private val _running = MutableStateFlow(false)
         val running: StateFlow<Boolean> = _running
 

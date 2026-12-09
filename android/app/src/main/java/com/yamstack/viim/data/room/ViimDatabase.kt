@@ -260,8 +260,10 @@ interface TripDao {
     @Insert(onConflict = OnConflictStrategy.ABORT) fun insert(trip: TripEntity)
     @Query("SELECT * FROM trips WHERE id = :id LIMIT 1") fun byId(id: String): TripEntity?
     @Query("SELECT * FROM trips WHERE startedAtMs >= :since ORDER BY startedAtMs DESC") fun since(since: Long): List<TripEntity>
+    @Query("SELECT * FROM trips WHERE startedAtMs >= :startMs AND startedAtMs < :endMs ORDER BY startedAtMs DESC") fun between(startMs: Long, endMs: Long): List<TripEntity>
     @Query("SELECT * FROM trips ORDER BY startedAtMs DESC") fun all(): List<TripEntity>
     @Query("SELECT COUNT(*) FROM trips") fun count(): Int
+    @Query("UPDATE trips SET role = :role WHERE id = :id") fun updateRole(id: String, role: String): Int
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun addDecision(decision: TripQualityDecisionEntity)
     @Query("SELECT * FROM trip_quality_decisions ORDER BY createdAtMs DESC LIMIT :limit") fun decisions(limit: Int): List<TripQualityDecisionEntity>
     @Query("SELECT * FROM trips WHERE synced = 0 ORDER BY startedAtMs") fun unsynced(): List<TripEntity>

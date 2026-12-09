@@ -23,6 +23,8 @@ data class TripManagerState(
     val recentTrips: List<StoredTrip> = emptyList(),
     val todaySummary: DrivingSummary = DrivingSummary.empty,
     val last30DaysSummary: DrivingSummary = DrivingSummary.empty,
+    val last7DaysSummary: DrivingSummary = DrivingSummary.empty,
+    val previous7DaysSummary: DrivingSummary = DrivingSummary.empty,
     val hasPersistenceError: Boolean = false
 )
 
@@ -46,13 +48,33 @@ class TripManager(
 
     fun refresh() {
         _state.value = try {
-            val today = LocalDate.now(zone()).atStartOfDay(zone()).toInstant().toEpochMilli()
-            val thirtyDays = now() - 30L * 24 * 3600 * 1000
+            val nowMs = now()
+            val z = zone()
+            val today = LocalDate.now(z).atStartOfDay(z).toInstant().toEpochMilli()
+            val thirtyDays = nowMs - 30L * 24 * 3600 * 1000
+            val sevenDays = nowMs - 7L * 24 * 3600 * 1000
+            val fourteenDays = nowMs - 14L * 24 * 3600 * 1000
             val todayTrips = store.fetchTrips(today)
-            TripManagerState(todayTrips, store.fetchTrips(), TripStore.summary(todayTrips), store.fetchSummary(thirtyDays))
+            TripManagerState(
+                todayTrips = todayTrips,
+                recentTrips = store.fetchTrips(),
+                todaySummary = TripStore.summary(todayTrips, z),
+                last30DaysSummary = store.fetchSummary(thirtyDays, z),
+                last7DaysSummary = store.summaryBetween(sevenDays, nowMs + 1, z),
+                previous7DaysSummary = store.summaryBetween(fourteenDays, sevenDays, z)
+            )
         } catch (e: Exception) {
             _state.value.copy(hasPersistenceError = true)
         }
+    }
+
+    fun updateTripRole(tripId: String, role: TripRole): Boolean {
+        val updated = store.updateTripRole(tripId, role)
+        if (updated) {
+            ViimDiagnostics.log("trip.role.updated id=$tripId role=${role.storageValue}")
+            refresh()
+        }
+        return updated
     }
 
     /** Miroir de `TripManager.calibratedFuelProfile` : la calibration par pleins prime sur la référence. */

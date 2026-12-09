@@ -5,12 +5,14 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,8 +22,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yamstack.viim.BuildConfig
 import com.yamstack.viim.R
 import com.yamstack.viim.app.viim
+import com.yamstack.viim.core.LocationSample
 import com.yamstack.viim.diagnostics.ViimDiagnostics
 import com.yamstack.viim.domain.BurkinaPhoneNumber
 import com.yamstack.viim.domain.EmergencyContact
@@ -32,23 +36,39 @@ import com.yamstack.viim.safety.ManualAlertProtection
 import com.yamstack.viim.safety.ProtectionReadinessSnapshot
 import com.yamstack.viim.security.MedicalProfile
 import com.yamstack.viim.security.SecureVault
+import com.yamstack.viim.sensors.RoadConditionsEngine
 import com.yamstack.viim.ui.design.*
+import com.yamstack.viim.ui.prevention.PreventionRegion
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-/** Miroir de `EmergencyNumberCatalog` : aucun numéro deviné pour un pays inconnu. */
+/** Numéros d'urgence résolus par région GPS active puis pays du profil. */
 object EmergencyNumberCatalog {
-    data class Numbers(val firefighters: String?, val police: String?, val source: String)
+    data class Numbers(val firefighters: String?, val police: String?, val samu: String? = null, val singleEmergency: String? = null, val source: String)
+
     fun numbers(country: String) = when (country) {
-        "BF" -> Numbers("18", "17", "police.gov.bf")
-        "CA" -> Numbers("911", "911", "canada.ca")
-        else -> Numbers(null, null, "unavailable")
+        // SAMU : 15 (ministère de la Santé, Ouagadougou et Bobo-Dioulasso).
+        "BF" -> Numbers(firefighters = "18", police = "17", samu = "15", source = "police.gov.bf / sante.gov.bf")
+        "CA" -> Numbers(firefighters = "911", police = "911", singleEmergency = "911", source = "canada.ca")
+        // Hors Burkina/Canada : aucun numéro inventé, l'écran l'indique.
+        else -> Numbers(firefighters = null, police = null, source = "unavailable")
+    }
+
+    fun resolveForLocation(sample: LocationSample?, profileCountry: String, nowMs: Long = System.currentTimeMillis()): Numbers {
+        val region = PreventionRegion.classify(sample, nowMs).takeIf { it == PreventionRegion.BURKINA || it == PreventionRegion.CANADA }
+            ?: RoadConditionsEngine.classify24hRegion(sample, nowMs)
+        val country = when (region) {
+            PreventionRegion.BURKINA -> "BF"
+            PreventionRegion.CANADA -> "CA"
+            PreventionRegion.OUTSIDE -> "OTHER"
+            PreventionRegion.UNKNOWN -> profileCountry
+        }
+        return numbers(country)
     }
 }
 
 private enum class AssistanceRoute { HOME, LOCATION, CONTACTS, MEDICAL, COLLISION_REVIEW }
 
-/** Portage de `AssistanceView.swift`. La collision automatique reste indisponible, comme sur iOS. */
 @Composable
 fun AssistanceScreen(snapshot: ProtectionReadinessSnapshot, onContactsChanged: () -> Unit) {
     var route by remember { mutableStateOf(AssistanceRoute.HOME) }
@@ -68,99 +88,146 @@ private fun AssistanceHome(snapshot: ProtectionReadinessSnapshot, open: (Assista
     val graph = context.viim
     val scope = rememberCoroutineScope()
     val profile by graph.profiles.profile.collectAsState()
+    val latest by LocationTrackingService.latestLocation.collectAsState()
     var consent by remember { mutableStateOf(graph.profiles.contactsConsent) }
     var sending by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<Pair<String, String>?>(null) }
     val medical = remember { runCatching { graph.vault.loadMedical() }.getOrNull() }
-    val numbers = EmergencyNumberCatalog.numbers(profile?.country ?: "other")
-    val testTitle = stringResource(R.string.assistance_test_success_title); val testDetail = stringResource(R.string.assistance_test_success_detail)
-    val testError = stringResource(R.string.assistance_location_shared_error); val correction = stringResource(R.string.assistance_contacts_correctRequired)
-    val errorTitle = stringResource(R.string.home_capture_rejected_title)
+    val numbers = remember(latest, profile?.country) {
+        EmergencyNumberCatalog.resolveForLocation(latest, profile?.country ?: "other")
+    }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.assistance_title), fontSize = 28.sp, fontWeight = FontWeight.Bold, color = ViimColors.red)
+    val testTitle = stringResource(R.string.assistance_test_success_title)
+    val testDetail = stringResource(R.string.assistance_test_success_detail)
+    val partialTitle = stringResource(R.string.assistance_send_partial_title)
+    val partialDetail = stringResource(R.string.assistance_send_partial_detail)
+    val testError = stringResource(R.string.assistance_test_error)
+    val missingContact = stringResource(R.string.assistance_test_missingContact)
+    val errorTitle = stringResource(R.string.assistance_error_title)
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(stringResource(R.string.assistance_title), fontSize = 28.sp, fontWeight = FontWeight.Bold, color = ViimColors.navy)
         Text(stringResource(R.string.assistance_hero_detail), color = ViimColors.muted)
 
-        ViimCard {
-            val h = snapshot.collectionHealth
-            val (healthText, healthTint) = com.yamstack.viim.ui.home.collectionHealthPresentation(h.state)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.MonitorHeart, null, tint = ViimColors.navy)
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.assistance_collectionHealth_title), fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        // Urgences en tout premier
+        SectionTitle(stringResource(R.string.assistance_emergency_section))
+        val single = numbers.singleEmergency
+        if (single != null) {
+            val label = if (single == "911") stringResource(R.string.assistance_emergency_911) else stringResource(R.string.assistance_emergency_112)
+            Button(
+                onClick = { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$single"))) },
+                modifier = Modifier.fillMaxWidth().height(64.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = ViimColors.red)
+            ) {
+                Icon(Icons.Default.Call, null)
+                Spacer(Modifier.width(10.dp))
+                Text(label, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
-            Text(stringResource(healthText), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (healthTint == ViimColors.warning) ViimColors.warningText else healthTint)
-            Text(stringResource(R.string.assistance_collectionHealth_summary, h.summary.acceptedSampleHeartbeatCount, h.summary.persistedTripCount,
-                h.summary.rejectedTripCount, h.summary.recoveredTripCount), fontSize = 11.sp, color = ViimColors.muted)
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                EmergencyButton(stringResource(R.string.assistance_police_title), numbers.police, Modifier.weight(1f))
+                EmergencyButton(stringResource(R.string.assistance_firefighters_title), numbers.firefighters, Modifier.weight(1f))
+                numbers.samu?.let { samuNum ->
+                    EmergencyButton(stringResource(R.string.assistance_samu_title), samuNum, Modifier.weight(1f))
+                }
+            }
         }
 
+        // Actions rapides cliquables (sans duplication de boutons)
+        ViimCard {
+            Box(Modifier.fillMaxWidth().clickable { open(AssistanceRoute.LOCATION) }) {
+                StatusRow(Icons.Default.LocationOn, stringResource(R.string.assistance_location_title), stringResource(R.string.assistance_row_open), ViimColors.blue)
+            }
+            Box(Modifier.fillMaxWidth().clickable { open(AssistanceRoute.CONTACTS) }) {
+                StatusRow(Icons.Default.People, stringResource(R.string.assistance_contacts_title), stringResource(contactStatus(snapshot.manualAlerts)), ViimColors.navy)
+            }
+            Box(Modifier.fillMaxWidth().clickable { open(AssistanceRoute.MEDICAL) }) {
+                StatusRow(
+                    Icons.Default.MedicalServices,
+                    stringResource(R.string.assistance_medical_title),
+                    stringResource(if (medical?.hasContent == true) R.string.assistance_medical_savedStatus else R.string.assistance_medical_status),
+                    ViimColors.green,
+                    showDivider = false
+                )
+            }
+        }
+
+        // Alertes manuelles à tous les proches configurés
         ViimCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.assistance_manualAlerts_title), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                ViimChip(stringResource(contactStatus(snapshot.manualAlerts)), if (snapshot.manualAlerts is ManualAlertProtection.ConfiguredUnverified) ChipStyle.NEUTRAL else ChipStyle.WARNING)
+                ViimChip(
+                    stringResource(contactStatus(snapshot.manualAlerts)),
+                    if (snapshot.manualAlerts is ManualAlertProtection.ConfiguredUnverified) ChipStyle.SUCCESS else ChipStyle.WARNING
+                )
             }
-            Text(stringResource(R.string.assistance_manualAlerts_detail), fontSize = 13.sp)
+            Text(stringResource(R.string.assistance_manualAlerts_detail), fontSize = 13.sp, color = ViimColors.muted)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(consent, { consent = it; graph.profiles.contactsConsent = it })
                 Text(stringResource(R.string.assistance_consent_label), fontSize = 13.sp)
             }
-            Button(enabled = !sending && consent && snapshot.manualAlerts is ManualAlertProtection.ConfiguredUnverified, onClick = {
-                sending = true
-                scope.launch {
-                    val contacts = runCatching { graph.vault.loadContacts() }.getOrNull().orEmpty()
-                    message = try {
-                        val first = contacts.firstOrNull { BurkinaPhoneNumber.normalizedContact(it) != null } ?: throw IllegalArgumentException()
-                        graph.backend.sendAlertTest(first, profile?.firstName, consent)
-                        ViimDiagnostics.log("assistance.test.sent")
-                        testTitle to testDetail
-                    } catch (e: IllegalArgumentException) { errorTitle to correction }
-                    catch (e: BackendAPIException) { ViimDiagnostics.log("assistance.test.failed type=${e.javaClass.simpleName}"); errorTitle to testError }
-                    sending = false
+            Button(
+                enabled = !sending && consent && snapshot.manualAlerts is ManualAlertProtection.ConfiguredUnverified,
+                onClick = {
+                    sending = true
+                    scope.launch {
+                        val contacts = runCatching { graph.vault.loadContacts() }.getOrNull().orEmpty()
+                            .mapNotNull { BurkinaPhoneNumber.normalizedContact(it) }
+                        message = if (contacts.isEmpty()) {
+                            errorTitle to missingContact
+                        } else {
+                            var sent = 0
+                            var failed = 0
+                            for (c in contacts) {
+                                try {
+                                    graph.backend.sendAlertTest(c, profile?.firstName, graph.profiles.contactsConsent)
+                                    sent++
+                                } catch (e: BackendAPIException) {
+                                    ViimDiagnostics.log("assistance.test.failed type=${e.javaClass.simpleName}")
+                                    failed++
+                                } catch (_: Exception) {
+                                    failed++
+                                }
+                            }
+                            when {
+                                sent > 0 && failed == 0 -> {
+                                    ViimDiagnostics.log("assistance.test.sent count=$sent")
+                                    testTitle to testDetail
+                                }
+                                sent > 0 -> partialTitle to partialDetail
+                                else -> errorTitle to testError
+                            }
+                        }
+                        sending = false
+                    }
                 }
-            }) {
-                Icon(Icons.Default.Send, null); Spacer(Modifier.width(8.dp))
+            ) {
+                Icon(Icons.AutoMirrored.Filled.Send, null)
+                Spacer(Modifier.width(8.dp))
                 Text(stringResource(if (sending) R.string.assistance_test_sending else R.string.assistance_test_action))
             }
         }
 
-        ViimCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.assistance_collisionCalibration_title), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                ViimChip(stringResource(R.string.assistance_collisionCalibration_noAlerts), ChipStyle.WARNING)
-            }
-            Text(stringResource(R.string.assistance_collisionCalibration_detail), fontSize = 13.sp)
-            // Comme sur iOS (#if DEBUG) : la revue des observations capteur n'existe qu'en build debug.
-            if (com.yamstack.viim.BuildConfig.DEBUG) OutlinedButton(onClick = { open(AssistanceRoute.COLLISION_REVIEW) }, modifier = Modifier.fillMaxWidth()) {
+        // Revue debug uniquement
+        if (BuildConfig.DEBUG) {
+            OutlinedButton(onClick = { open(AssistanceRoute.COLLISION_REVIEW) }, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.assistance_collisionCalibration_reviewAction))
             }
         }
 
-        ViimCard {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    StatusRow(Icons.Default.LocationOn, stringResource(R.string.assistance_location_title), stringResource(R.string.assistance_row_open), ViimColors.blue)
-                }
-            }
-            TextButton(onClick = { open(AssistanceRoute.LOCATION) }) { Text(stringResource(R.string.assistance_location_title)) }
-            StatusRow(Icons.Default.People, stringResource(R.string.assistance_contacts_title), stringResource(contactStatus(snapshot.manualAlerts)), ViimColors.navy)
-            TextButton(onClick = { open(AssistanceRoute.CONTACTS) }) { Text(stringResource(R.string.assistance_contacts_title)) }
-            StatusRow(Icons.Default.MedicalServices, stringResource(R.string.assistance_medical_title),
-                stringResource(if (medical?.hasContent == true) R.string.assistance_medical_savedStatus else R.string.assistance_medical_status), ViimColors.green, showDivider = false)
-            TextButton(onClick = { open(AssistanceRoute.MEDICAL) }) { Text(stringResource(R.string.assistance_medical_title)) }
-        }
-
-        SectionTitle(stringResource(R.string.assistance_emergency_section))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            EmergencyButton(stringResource(R.string.assistance_firefighters_title), numbers.firefighters, Modifier.weight(1f))
-            EmergencyButton(stringResource(R.string.assistance_police_title), numbers.police, Modifier.weight(1f))
-        }
-        Text(stringResource(R.string.assistance_medical_privacy), fontSize = 12.sp, color = ViimColors.muted)
-        Text(stringResource(R.string.assistance_footer_publisher), fontSize = 12.sp, color = ViimColors.muted)
         Spacer(Modifier.height(12.dp))
     }
+
     message?.let { (title, detail) ->
-        AlertDialog(onDismissRequest = { message = null }, confirmButton = { TextButton({ message = null }) { Text(stringResource(R.string.common_ok)) } },
-            title = { Text(title) }, text = { Text(detail) })
+        AlertDialog(
+            onDismissRequest = { message = null },
+            confirmButton = { TextButton({ message = null }) { Text(stringResource(R.string.common_ok)) } },
+            title = { Text(title) },
+            text = { Text(detail) }
+        )
     }
 }
 
@@ -168,17 +235,21 @@ private fun contactStatus(m: ManualAlertProtection) = when (m) {
     ManualAlertProtection.Unavailable -> R.string.assistance_contacts_unavailable
     ManualAlertProtection.NotConfigured -> R.string.assistance_contacts_status
     is ManualAlertProtection.NeedsCorrection -> R.string.assistance_contacts_needsCorrection
-    is ManualAlertProtection.ConfiguredUnverified -> R.string.assistance_contacts_configuredUnverified
+    is ManualAlertProtection.ConfiguredUnverified -> R.string.assistance_contacts_configured
 }
 
 @Composable
 private fun EmergencyButton(title: String, number: String?, modifier: Modifier) {
     val context = LocalContext.current
-    Button(onClick = { number?.let { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$it"))) } }, enabled = number != null, modifier = modifier.height(72.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = ViimColors.red)) {
+    Button(
+        onClick = { number?.let { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$it"))) } },
+        enabled = number != null,
+        modifier = modifier.height(72.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = ViimColors.red)
+    ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(title, fontWeight = FontWeight.Bold)
-            Text(number?.let { stringResource(R.string.assistance_emergency_call, it) } ?: stringResource(R.string.assistance_emergency_unavailable), fontSize = 12.sp)
+            Text(title, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(number?.let { stringResource(R.string.assistance_emergency_call, it) } ?: "", fontSize = 12.sp, maxLines = 1)
         }
     }
 }
@@ -188,7 +259,7 @@ private fun SubScreen(title: String, onBack: () -> Unit, content: @Composable Co
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.onboarding_action_back)) }
-            Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = ViimColors.text)
+            Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = ViimColors.navy)
         }
         content()
     }
@@ -203,7 +274,10 @@ private fun LocationContent() {
     val profile by graph.profiles.profile.collectAsState()
     var result by remember { mutableStateOf<String?>(null) }
     var sharing by remember { mutableStateOf(false) }
-    val ok = stringResource(R.string.assistance_location_shared_detail); val ko = stringResource(R.string.assistance_location_shared_error)
+    val ok = stringResource(R.string.assistance_location_shared_detail)
+    val partial = stringResource(R.string.assistance_send_partial_detail)
+    val ko = stringResource(R.string.assistance_location_shared_error)
+    val missingContact = stringResource(R.string.assistance_test_missingContact)
     if (!LocationTrackingService.hasFineLocation(context)) {
         ViimCard { Text(stringResource(R.string.assistance_location_permission_title), fontWeight = FontWeight.Bold); Text(stringResource(R.string.assistance_location_permission_detail), fontSize = 13.sp) }
         return
@@ -216,7 +290,6 @@ private fun LocationContent() {
     val coordinates = String.format(Locale.US, "%.5f, %.5f", loc.latitude, loc.longitude)
     ViimCard {
         InfoRow(stringResource(R.string.assistance_location_coordinates), coordinates)
-        // Carte dans l'app : lien géo interne au téléphone seulement si l'utilisateur le demande (pas de dépendance Maps).
         OutlinedButton(onClick = {
             (context.getSystemService(ClipboardManager::class.java)).setPrimaryClip(ClipData.newPlainText("Viim", coordinates))
             result = context.getString(R.string.assistance_location_copied_detail)
@@ -224,11 +297,32 @@ private fun LocationContent() {
         Button(enabled = !sharing && graph.profiles.contactsConsent, onClick = {
             sharing = true
             scope.launch {
-                val contact = runCatching { graph.vault.loadContacts() }.getOrNull().orEmpty().firstOrNull { BurkinaPhoneNumber.normalizedContact(it) != null }
-                result = try {
-                    if (contact == null) throw IllegalArgumentException()
-                    graph.backend.shareLocation(contact, profile?.firstName, AlertLocation(loc.latitude, loc.longitude, loc.horizontalAccuracyMeters.toDouble()), true); ok
-                } catch (e: Exception) { ko }
+                val contacts = runCatching { graph.vault.loadContacts() }.getOrNull().orEmpty()
+                    .mapNotNull { BurkinaPhoneNumber.normalizedContact(it) }
+                result = if (contacts.isEmpty()) {
+                    missingContact
+                } else {
+                    var sent = 0
+                    var failed = 0
+                    for (contact in contacts) {
+                        try {
+                            graph.backend.shareLocation(
+                                contact,
+                                profile?.firstName,
+                                AlertLocation(loc.latitude, loc.longitude, loc.horizontalAccuracyMeters.toDouble()),
+                                graph.profiles.contactsConsent
+                            )
+                            sent++
+                        } catch (_: Exception) {
+                            failed++
+                        }
+                    }
+                    when {
+                        sent > 0 && failed == 0 -> ok
+                        sent > 0 -> partial
+                        else -> ko
+                    }
+                }
                 sharing = false
             }
         }) { Text(stringResource(if (sharing) R.string.assistance_location_sharing else R.string.assistance_location_share)) }
@@ -239,7 +333,8 @@ private fun LocationContent() {
 @Composable
 private fun ContactsContent(onChanged: () -> Unit) {
     val context = LocalContext.current
-    val vault = context.viim.vault
+    val graph = context.viim
+    val vault = graph.vault
     var contacts by remember { mutableStateOf(runCatching { vault.loadContacts() }.getOrNull()) }
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
@@ -269,8 +364,9 @@ private fun ContactsContent(onChanged: () -> Unit) {
             val normalized = BurkinaPhoneNumber.normalize(phone)
             if (name.isBlank() || normalized == null) { error = R.string.assistance_contacts_invalidPhone; return@Button }
             val updated = current + EmergencyContact(name.trim(), normalized)
-            runCatching { vault.saveContacts(updated) }.onSuccess { contacts = updated; name = ""; phone = ""; error = null; onChanged() }
-                .onFailure { error = R.string.assistance_contacts_error }
+            runCatching { vault.saveContacts(updated) }.onSuccess {
+                contacts = updated; name = ""; phone = ""; error = null; onChanged()
+            }.onFailure { error = R.string.assistance_contacts_error }
         }) { Text(stringResource(R.string.assistance_contacts_add)) }
     } else Text(stringResource(R.string.assistance_contacts_maxReached), fontSize = 13.sp, color = ViimColors.muted)
     error?.let { Text(stringResource(it), color = ViimColors.danger, fontSize = 13.sp) }

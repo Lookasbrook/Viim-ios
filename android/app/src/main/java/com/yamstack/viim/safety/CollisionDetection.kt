@@ -99,7 +99,10 @@ class CollisionEscalationRecord(val envelope: CollisionEscalationEnvelope) {
 /** Échantillon minimal : aucune coordonnée, aucune trace haute fréquence persistée. Horodatages en ms. */
 data class CollisionSensorFrame(
     val timestampMs: Long, val userAccelerationMagnitudeG: Double, val rotationRateMagnitude: Double,
-    val gpsSpeedKmh: Double?, val gpsSpeedAccuracyKmh: Double?, val gpsTimestampMs: Long?
+    val gpsSpeedKmh: Double?, val gpsSpeedAccuracyKmh: Double?, val gpsTimestampMs: Long?,
+    val userAccelX: Double? = null, val userAccelY: Double? = null, val userAccelZ: Double? = null,
+    val gravityX: Double? = null, val gravityY: Double? = null, val gravityZ: Double? = null,
+    val gyroX: Double? = null, val gyroY: Double? = null, val gyroZ: Double? = null
 )
 
 enum class CollisionShadowReviewLabel { NO_UNUSUAL_EVENT, HARD_BRAKING, ROAD_IMPACT, PHONE_MOVEMENT, REAL_COLLISION, UNCERTAIN }
@@ -109,7 +112,9 @@ data class CollisionShadowCandidate(
     val id: String, val algorithmVersion: String, val impactAtMs: Long, val confirmedAtMs: Long,
     val peakUserAccelerationG: Double, val peakRotationRate: Double, val preImpactSpeedKmh: Double, val postImpactSpeedKmh: Double,
     val speedLossKmh: Double, val preImpactSpeedAccuracyKmh: Double? = null, val postImpactSpeedAccuracyKmh: Double? = null,
-    val tripID: String? = null, val vehicleType: VehicleType? = null
+    val tripID: String? = null, val vehicleType: VehicleType? = null,
+    val predictedProbability: Double? = null, val severityTier: String? = null,
+    val gpsDropoutPost: Boolean? = null, val gravityTiltChangeDeg: Double? = null
 ) {
     /** Validation large : rejette seulement l'impossible ; les seuils restent dans la politique. */
     val isStructurallyValid: Boolean get() {
