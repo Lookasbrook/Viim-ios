@@ -282,7 +282,7 @@ struct ProfilView: View {
                 locationService.authorizationState != .authorizedAlways {
                 if locationService.authorizationState == .authorizedWhenInUse ||
                     locationService.authorizationState == .notDetermined {
-                    Button("Activer « Toujours » (sans pastille bleue)") {
+                    Button("Activer « Toujours »") {
                         locationService.requestBackgroundAuthorization()
                     }
                     .frame(maxWidth: .infinity, alignment: .center)
@@ -300,7 +300,7 @@ struct ProfilView: View {
         } footer: {
             Text(
                 locationService.trackingMode == .automaticBackground
-                    ? "En mode automatique avec « Toujours », Viim détecte vos trajets en arrière-plan sans afficher de bandeau bleu en haut de l'écran."
+                    ? "Au repos, Viim n'utilise pas le GPS en continu : il attend un signe de départ. Pendant un trajet, iOS peut afficher un indicateur de localisation. Le début d'un trajet peut être détecté avec un peu de retard, et si vous fermez Viim en le balayant vers le haut, iOS ne le relance pas toujours."
                     : "En mode app ouverte uniquement, Viim ne suit jamais votre position en arrière-plan."
             )
         }

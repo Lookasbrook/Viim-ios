@@ -256,6 +256,13 @@ struct AssistanceView: View {
                     ViimCard {
                         VStack(spacing: 0) {
                             NavigationLink {
+                                AccidentGuideView()
+                            } label: {
+                                AssistanceListRow(icon: "list.number", titleKey: "Guide accident", detailKey: "Hors ligne", tint: ViimColors.laterite)
+                            }
+                            .buttonStyle(.plain)
+
+                            NavigationLink {
                                 AssistanceLocationView()
                             } label: {
                                 AssistanceListRow(icon: "location.fill", titleKey: "assistance.location.title", detailKey: "assistance.row.open", tint: ViimColors.blue)
