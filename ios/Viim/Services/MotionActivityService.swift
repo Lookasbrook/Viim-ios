@@ -144,35 +144,17 @@ final class MotionActivityService: ObservableObject {
             return .stationary
         }
 
+        // Seule une activite vehicule classee declenche le GPS continu. Une
+        // activite "inconnue" survient des qu'on manipule le telephone : elle
+        // allumait le GPS (et l'indicateur de localisation iOS) sans trajet.
+        // Les departs que CoreMotion ne classe pas (motos surtout) sont
+        // rattrapes par la sortie de la zone de depart et les changements
+        // significatifs, qui ouvrent une verification GPS bornee.
         switch vehicleType {
         case .voiture:
-            if snapshot.isAutomotive {
-                return .movementDetected
-            }
-            // Mouvement non classe (ni marche, ni course, ni velo) : CoreMotion
-            // hesite souvent en debut de trajet voiture. On lance le GPS, la
-            // detection de trajet (10 km/h soutenus) et le failsafe d'inactivite
-            // tranchent ensuite.
-            if !snapshot.isWalking, !snapshot.isRunning, !snapshot.isCycling {
-                return .movementDetected
-            }
-            return .waitingForMovement
-        case .moto:
-            // CoreMotion classe tres mal les motos (souvent automotive, parfois
-            // cycling, souvent inconnu). Seuls marche et course excluent un
-            // depart moto.
-            if snapshot.isWalking || snapshot.isRunning {
-                return .waitingForMovement
-            }
-            return .movementDetected
-        case .velo:
-            if snapshot.isCycling || snapshot.isAutomotive {
-                return .movementDetected
-            }
-            if !snapshot.isWalking, !snapshot.isRunning {
-                return .movementDetected
-            }
-            return .waitingForMovement
+            return snapshot.isAutomotive ? .movementDetected : .waitingForMovement
+        case .moto, .velo:
+            return (snapshot.isAutomotive || snapshot.isCycling) ? .movementDetected : .waitingForMovement
         }
     }
 

@@ -46,10 +46,10 @@ final class MotionActivityServiceTests: XCTestCase {
         XCTAssertEqual(MotionActivityService.phase(for: snapshot, vehicleType: .voiture), .waitingForMovement)
     }
 
-    func testUnclassifiedMovementStartsTrackingForAllVehicles() {
-        // CoreMotion emet souvent un mouvement "inconnu" (tous flags a false)
-        // en debut de trajet moto ou voiture : le GPS doit demarrer, la
-        // detection 10 km/h soutenus et le failsafe d'inactivite tranchent.
+    func testUnclassifiedMovementDoesNotStartContinuousGps() {
+        // Un mouvement "inconnu" (telephone manipule) ne doit plus allumer le
+        // GPS continu : la zone de depart et les changements significatifs
+        // prennent le relais pour les departs non classes.
         let snapshot = MotionActivitySnapshot(
             isAutomotive: false,
             isCycling: false,
@@ -59,9 +59,22 @@ final class MotionActivityServiceTests: XCTestCase {
             confidence: .medium
         )
 
-        XCTAssertEqual(MotionActivityService.phase(for: snapshot, vehicleType: .moto), .movementDetected)
-        XCTAssertEqual(MotionActivityService.phase(for: snapshot, vehicleType: .voiture), .movementDetected)
-        XCTAssertEqual(MotionActivityService.phase(for: snapshot, vehicleType: .velo), .movementDetected)
+        XCTAssertEqual(MotionActivityService.phase(for: snapshot, vehicleType: .moto), .waitingForMovement)
+        XCTAssertEqual(MotionActivityService.phase(for: snapshot, vehicleType: .voiture), .waitingForMovement)
+        XCTAssertEqual(MotionActivityService.phase(for: snapshot, vehicleType: .velo), .waitingForMovement)
+    }
+
+    func testCyclingDoesNotStartCarTracking() {
+        let snapshot = MotionActivitySnapshot(
+            isAutomotive: false,
+            isCycling: true,
+            isWalking: false,
+            isRunning: false,
+            isStationary: false,
+            confidence: .high
+        )
+
+        XCTAssertEqual(MotionActivityService.phase(for: snapshot, vehicleType: .voiture), .waitingForMovement)
     }
 
     func testStationaryActivityDoesNotStartLocationMonitoring() {

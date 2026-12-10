@@ -983,7 +983,7 @@ final class LocationServiceTests: XCTestCase {
 
         XCTAssertEqual(alwaysSessionCreationCount, 1)
         XCTAssertTrue(service.hasAlwaysServiceSession)
-        XCTAssertTrue(manager.allowsBackgroundLocationUpdates)
+        XCTAssertFalse(manager.allowsBackgroundLocationUpdates, "au repos, pas d'autorisation d'arriere-plan active")
         XCTAssertFalse(manager.showsBackgroundLocationIndicator)
         XCTAssertEqual(manager.activityType, .otherNavigation)
         XCTAssertEqual(manager.actions, [.startSignificant])
@@ -992,12 +992,14 @@ final class LocationServiceTests: XCTestCase {
         service.startMonitoring()
 
         XCTAssertEqual(manager.actions, [.startStandard])
+        XCTAssertTrue(manager.allowsBackgroundLocationUpdates)
         XCTAssertTrue(service.isPassiveWakeupMonitoring)
 
         manager.actions.removeAll()
         service.stopMonitoring()
 
         XCTAssertEqual(manager.actions, [.stopStandard])
+        XCTAssertFalse(manager.allowsBackgroundLocationUpdates)
         XCTAssertTrue(service.isPassiveWakeupMonitoring)
         XCTAssertTrue(service.hasAlwaysServiceSession)
 
@@ -1023,7 +1025,7 @@ final class LocationServiceTests: XCTestCase {
 
         XCTAssertTrue(service.hasAlwaysServiceSession)
         XCTAssertFalse(manager.showsBackgroundLocationIndicator)
-        XCTAssertTrue(manager.allowsBackgroundLocationUpdates)
+        XCTAssertFalse(manager.allowsBackgroundLocationUpdates, "relance au repos : pas de GPS continu")
     }
 
     func testGpsSessionSplitCannotDisableAlwaysReliabilitySession() {
@@ -1288,6 +1290,68 @@ final class LocationServiceTests: XCTestCase {
         XCTAssertTrue(service.isMonitoring)
         service.handleScenePhaseChanged(isBackground: true)
         XCTAssertFalse(service.isMonitoring)
+    }
+
+    func testAlwaysVerificationWithoutTripClosesWhenAppGoesToBackground() {
+        let manager = LocationManagerSpy(authorizationStatus: .authorizedAlways)
+        let suiteName = "LocationServiceTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let service = LocationService(
+            manager: manager,
+            userDefaults: defaults,
+            alwaysServiceSessionFactory: { NSObject() }
+        )
+        service.prepareForForegroundUse()
+        XCTAssertFalse(service.isMonitoring, "le premier plan au repos ne lance pas le GPS continu")
+        XCTAssertFalse(manager.actions.contains(.startStandard))
+
+        service.startMonitoring()
+        XCTAssertTrue(service.isMonitoring)
+
+        service.handleScenePhaseChanged(isBackground: true)
+        XCTAssertFalse(service.isMonitoring)
+        XCTAssertTrue(manager.actions.contains(.stopStandard))
+        XCTAssertTrue(service.isPassiveWakeupMonitoring, "les reveils passifs restent armes")
+    }
+
+    func testVerificationEndsAfterWindowWithoutTripOrMovement() {
+        let start = Date(timeIntervalSince1970: 1_783_000_000)
+
+        XCTAssertFalse(LocationService.shouldEndVerification(
+            tripPhase: .idle, hasActiveTrip: false, monitoringStartedAt: start,
+            lastMovementEvidenceAt: nil, now: start.addingTimeInterval(60)
+        ))
+        XCTAssertTrue(LocationService.shouldEndVerification(
+            tripPhase: .idle, hasActiveTrip: false, monitoringStartedAt: start,
+            lastMovementEvidenceAt: nil, now: start.addingTimeInterval(121)
+        ))
+        XCTAssertFalse(LocationService.shouldEndVerification(
+            tripPhase: .idle, hasActiveTrip: false, monitoringStartedAt: start,
+            lastMovementEvidenceAt: start.addingTimeInterval(100), now: start.addingTimeInterval(130)
+        ), "un deplacement GPS recent prolonge la verification")
+        XCTAssertFalse(LocationService.shouldEndVerification(
+            tripPhase: .starting, hasActiveTrip: false, monitoringStartedAt: start,
+            lastMovementEvidenceAt: nil, now: start.addingTimeInterval(600)
+        ), "un candidat de depart suit ses propres regles")
+        XCTAssertFalse(LocationService.shouldEndVerification(
+            tripPhase: .active, hasActiveTrip: true, monitoringStartedAt: start,
+            lastMovementEvidenceAt: nil, now: start.addingTimeInterval(600)
+        ))
+    }
+
+    func testBackgroundKeepsVerificationWithRecentGpsMovement() {
+        let now = Date(timeIntervalSince1970: 1_783_000_000)
+        XCTAssertFalse(LocationService.shouldCloseVerificationOnBackground(
+            tripPhase: .idle, hasActiveTrip: false, lastMovementEvidenceAt: now.addingTimeInterval(-30), now: now
+        ))
+        XCTAssertTrue(LocationService.shouldCloseVerificationOnBackground(
+            tripPhase: .idle, hasActiveTrip: false, lastMovementEvidenceAt: nil, now: now
+        ))
+        XCTAssertFalse(LocationService.shouldCloseVerificationOnBackground(
+            tripPhase: .starting, hasActiveTrip: false, lastMovementEvidenceAt: nil, now: now
+        ))
     }
 
     func testForegroundUseDoesNotRequestAlwaysWithoutExplicitUserAction() {

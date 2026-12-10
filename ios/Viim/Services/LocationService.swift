@@ -265,6 +265,8 @@ final class LocationService: NSObject, ObservableObject {
         static let passiveWakeupDistanceThresholdMeters: CLLocationDistance = 250
         static let passiveWakeupMaximumAge: TimeInterval = 300
         static let idleMonitoringTimeout: TimeInterval = 180
+        /// Duree maximale d'une verification GPS ouverte sans trajet confirme.
+        static let verificationWindow: TimeInterval = 120
         static let publishedSpeedMaximumAge: TimeInterval = 15
         static let hardInactivityGap: TimeInterval = 30 * 60
         // La sortie de zone reveille une app terminee des ~150-200 m, la ou le
@@ -297,6 +299,7 @@ final class LocationService: NSObject, ObservableObject {
     private var lastDiagnosticsHeartbeatAt: Date?
     private var lastHealthReadinessEvent: CollectionHealthEventKind?
     private var monitoringStartedAt: Date?
+    private var tripBegunDuringMonitoring = false
     private var idleStopWorkItem: DispatchWorkItem?
     private var speedStaleWorkItem: DispatchWorkItem?
     private var lastPublishedSpeedAt: Date?
@@ -409,7 +412,70 @@ final class LocationService: NSObject, ObservableObject {
         if isBackground, !canTrackInBackground {
             ViimDiagnostics.log("location.background.stop reason=foregroundOnlyOrWhenInUse")
             stopMonitoring(keepPassiveWakeups: false)
+            return
         }
+        // Au passage en arriere-plan, une verification sans trajet ni
+        // deplacement GPS recent est close : iOS peut suspendre Viim avant la
+        // minuterie, laissant le GPS (et l'indicateur) actifs sans trajet. La
+        // zone de depart et les changements significatifs prennent le relais.
+        if isBackground,
+           isMonitoring,
+           Self.shouldCloseVerificationOnBackground(
+               tripPhase: tripPhase,
+               hasActiveTrip: activeTrip != nil,
+               lastMovementEvidenceAt: lastMovementEvidenceAt,
+               now: Date()
+           ) {
+            ViimDiagnostics.log("location.verification.stop reason=background")
+            stopMonitoring()
+        }
+    }
+
+    /// Une verification (GPS continu sans trajet) est close quand aucun
+    /// trajet n'a demarre, que la fenetre est ecoulee et qu'aucun deplacement
+    /// GPS recent ne la justifie. Evaluee a chaque livraison et a la reprise,
+    /// pas seulement par minuterie (inactive pendant la suspension).
+    static func shouldEndVerification(
+        tripPhase: TripDetectionPhase,
+        hasActiveTrip: Bool,
+        monitoringStartedAt: Date?,
+        lastMovementEvidenceAt: Date?,
+        now: Date
+    ) -> Bool {
+        guard tripPhase == .idle, !hasActiveTrip, let monitoringStartedAt else { return false }
+        guard now.timeIntervalSince(monitoringStartedAt) >= Constants.verificationWindow else { return false }
+        if let lastMovementEvidenceAt,
+           now.timeIntervalSince(lastMovementEvidenceAt) < Constants.verificationWindow {
+            return false
+        }
+        return true
+    }
+
+    static func shouldCloseVerificationOnBackground(
+        tripPhase: TripDetectionPhase,
+        hasActiveTrip: Bool,
+        lastMovementEvidenceAt: Date?,
+        now: Date
+    ) -> Bool {
+        guard tripPhase == .idle, !hasActiveTrip else { return false }
+        if let lastMovementEvidenceAt,
+           now.timeIntervalSince(lastMovementEvidenceAt) < Constants.verificationWindow {
+            return false
+        }
+        return true
+    }
+
+    private func endVerificationIfExpired(context: String) {
+        guard isMonitoring,
+              Self.shouldEndVerification(
+                  tripPhase: tripPhase,
+                  hasActiveTrip: activeTrip != nil,
+                  monitoringStartedAt: monitoringStartedAt,
+                  lastMovementEvidenceAt: lastMovementEvidenceAt,
+                  now: Date()
+              ) else { return }
+        ViimDiagnostics.log("location.verification.stop reason=expired context=\(context)")
+        stopMonitoring()
     }
 
     func requestAuthorization() {
@@ -459,6 +525,7 @@ final class LocationService: NSObject, ObservableObject {
             stopPassiveWakeupMonitoring()
             stopDepartureRegionMonitoring()
         }
+        endVerificationIfExpired(context: "foreground")
         resumeContinuousUpdatesIfNeeded(context: "foreground")
         refreshCollectionReadiness(context: "foreground")
     }
@@ -548,9 +615,11 @@ final class LocationService: NSObject, ObservableObject {
             beginAlwaysServiceSessionIfNeeded()
         }
         stopDepartureRegionMonitoring()
+        manager.allowsBackgroundLocationUpdates = canTrackInBackground
         manager.startUpdatingLocation()
         isMonitoring = true
         monitoringStartedAt = Date()
+        tripBegunDuringMonitoring = false
         scheduleIdleMonitoringFailsafe()
         ViimDiagnostics.log("location.start active authorization=\(authorizationState) mode=\(trackingMode.rawValue)")
     }
@@ -560,7 +629,11 @@ final class LocationService: NSObject, ObservableObject {
         idleStopWorkItem?.cancel()
         idleStopWorkItem = nil
         manager.stopUpdatingLocation()
+        manager.allowsBackgroundLocationUpdates = false
         clearPublishedSpeed()
+        if isMonitoring, !tripBegunDuringMonitoring, let monitoringStartedAt {
+            ViimDiagnostics.log("location.continuous.offTrip seconds=\(Int(Date().timeIntervalSince(monitoringStartedAt)))")
+        }
         isMonitoring = false
         monitoringStartedAt = nil
         ViimDiagnostics.log("location.stop phase=\(tripPhase)")
@@ -710,7 +783,11 @@ final class LocationService: NSObject, ObservableObject {
     private func configureManager() {
         // L'arriere-plan silencieux exige le mode automatique + l'autorisation Always.
         // En mode app ouverte ou When In Use, Viim suit uniquement app au premier plan.
-        manager.allowsBackgroundLocationUpdates = canTrackInBackground
+        // N'autoriser l'arriere-plan que pendant le GPS continu : laisse a
+        // true au repos, iOS affiche l'indicateur de localisation (pastille
+        // bleue) meme sans aucune mise a jour en cours. Les reveils passifs
+        // (zone de depart, changements significatifs) n'en ont pas besoin.
+        manager.allowsBackgroundLocationUpdates = canTrackInBackground && isMonitoring
         manager.pausesLocationUpdatesAutomatically = false
         manager.showsBackgroundLocationIndicator = false
         manager.activityType = vehicleType == .velo ? .fitness : .otherNavigation
@@ -1257,6 +1334,7 @@ final class LocationService: NSObject, ObservableObject {
         resetStartCandidate(deleteJournal: false)
         belowStopSpeedSince = nil
         tripPhase = .active
+        tripBegunDuringMonitoring = true
         recordCollectionHealth(.tripStarted)
         ViimDiagnostics.log("trip.begin samples=\(trip.sampleCount) distanceMeters=\(Int(trip.distanceMeters))")
     }
@@ -1550,6 +1628,7 @@ extension LocationService: CLLocationManagerDelegate {
         }
 
         locations.sorted { $0.timestamp < $1.timestamp }.forEach(ingest)
+        endVerificationIfExpired(context: "delivery")
     }
 
     func locationManagerDidPauseLocationUpdates(_ manager: CLLocationManager) {
