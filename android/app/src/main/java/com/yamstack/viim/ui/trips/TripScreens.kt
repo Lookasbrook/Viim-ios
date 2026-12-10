@@ -1,6 +1,19 @@
 package com.yamstack.viim.ui.trips
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.filled.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.clip
+import com.yamstack.viim.core.TripRole
+import com.yamstack.viim.trip.DrivingIndicator
+import com.yamstack.viim.trip.DrivingIndicators
+import com.yamstack.viim.trip.TripPlaceResolver
+import com.yamstack.viim.ui.driving.icon
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -27,7 +40,6 @@ import com.yamstack.viim.trip.TripRoutePoint
 import com.yamstack.viim.ui.ViimFormat
 import com.yamstack.viim.ui.design.*
 import com.yamstack.viim.ui.driving.scoreColor
-import com.yamstack.viim.ui.home.TripCard
 import kotlin.math.cos
 import java.util.Locale
 
@@ -37,24 +49,196 @@ private fun BackHeader(title: String, onBack: () -> Unit) = Row(verticalAlignmen
     Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = ViimColors.text)
 }
 
-/** Liste des trajets récents (30 jours), comme la section « Trajets récents » d'iOS. */
+/** « Mes trajets » : filtre volant/passager, totaux 30 jours, lieux et repères. */
 @Composable
-fun TripListScreen(onBack: () -> Unit, onOpen: (StoredTrip) -> Unit) {
-    val state by LocalContext.current.viim.tripManager.state.collectAsState()
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        BackHeader(stringResource(R.string.home_recentTrips_title), onBack)
-        if (state.recentTrips.isEmpty()) ViimCard {
-            Text(stringResource(R.string.home_recentTrips_empty_title), fontWeight = FontWeight.Bold)
-            Text(stringResource(R.string.home_recentTrips_empty_detail), fontSize = 13.sp, color = ViimColors.muted)
+fun TripListScreen(onBack: () -> Unit, onOpen: (StoredTrip) -> Unit, onOpenHelp: () -> Unit) {
+    val context = LocalContext.current
+    val graph = context.viim
+    val state by graph.tripManager.state.collectAsState()
+    val places by graph.tripPlaces.places.collectAsState()
+    var passenger by rememberSaveable { mutableStateOf(false) }
+    val filtered = state.recentTrips.filter { (it.role == TripRole.PASSAGER_TRANSPORT) == passenger }
+    val cutoff = System.currentTimeMillis() - 30L * 86_400_000L
+    val last30 = filtered.filter { it.endMs >= cutoff && it.isTrustedForDisplay }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item { BackHeader("Mes trajets", onBack) }
+        item {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                SegmentedButton(selected = !passenger, onClick = { passenger = false }, shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text("Au volant / guidon", fontSize = 13.sp) }
+                SegmentedButton(selected = passenger, onClick = { passenger = true }, shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text("Passager et transport", fontSize = 13.sp) }
+            }
         }
-        state.recentTrips.forEach { TripCard(it) { onOpen(it) } }
+        item {
+            ViimCard {
+                Text("30 DERNIERS JOURS", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ViimColors.muted)
+                Row {
+                    TotalCell(last30.size.toString(), if (last30.size > 1) "trajets" else "trajet", Modifier.weight(1f))
+                    TotalCell(ViimFormat.distance(context, last30.sumOf { it.distanceKm }), "parcourus", Modifier.weight(1f))
+                    TotalCell(ViimFormat.duration(context, last30.sumOf { it.durationSec }), "en route", Modifier.weight(1f))
+                }
+                if (passenger) Text("Exclus de vos chiffres de conduite", fontSize = 12.sp, color = ViimColors.muted)
+            }
+        }
+        item {
+            Surface(onClick = onOpenHelp, shape = RoundedCornerShape(12.dp), color = ViimColors.indigo.copy(alpha = 0.06f), modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.HelpOutline, null, tint = ViimColors.indigo)
+                    Text("Un trajet manque ?", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = ViimColors.text, modifier = Modifier.weight(1f))
+                    Icon(Icons.Default.ChevronRight, null, tint = ViimColors.muted)
+                }
+            }
+        }
+        if (filtered.isEmpty()) item {
+            ViimCard {
+                Text(if (passenger) "Aucun trajet passager" else "Aucun trajet au volant pour l'instant", fontWeight = FontWeight.Bold)
+                Text(
+                    if (passenger) "Les trajets que vous marquez « Passager » sont rangés ici, hors de vos chiffres."
+                    else "Vos trajets apparaîtront ici dès que Viim aura confirmé un déplacement.",
+                    fontSize = 13.sp, color = ViimColors.muted
+                )
+            }
+        }
+        items(filtered, key = { it.id }) { trip ->
+            LaunchedEffect(trip.id) { graph.tripPlaces.request(trip) }
+            TripListRow(trip, places[trip.id]) { onOpen(trip) }
+        }
+    }
+}
+
+@Composable
+private fun TotalCell(value: String, label: String, modifier: Modifier) = Column(modifier) {
+    Text(value, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = ViimColors.text, maxLines = 1)
+    Text(label, fontSize = 12.sp, color = ViimColors.muted)
+}
+
+@Composable
+private fun TripListRow(trip: StoredTrip, places: TripPlaceResolver.Places?, onClick: () -> Unit) {
+    val context = LocalContext.current
+    ViimCard(onClick = onClick) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            RouteThumbnail(trip, Modifier.size(74.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row {
+                    Text(ViimFormat.tripDate(trip.startMs), fontWeight = FontWeight.Bold, fontSize = 13.sp, color = ViimColors.text, modifier = Modifier.weight(1f), maxLines = 1)
+                    Text(if (trip.isTrustedForDisplay) ViimFormat.distance(context, trip.distanceKm) else "—", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = ViimColors.indigo)
+                }
+                TripPlacesLine(places, compact = true)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (trip.isTrustedForDisplay) ViimFormat.duration(context, trip.durationSec) else "—", fontSize = 11.sp, color = ViimColors.muted, modifier = Modifier.weight(1f))
+                    if (trip.role != TripRole.PASSAGER_TRANSPORT) {
+                        TripMarkerDot(DrivingIndicators.marker(DrivingIndicator.SPEED, trip), DrivingIndicator.SPEED.icon, "", 22.dp)
+                        TripMarkerDot(DrivingIndicators.marker(DrivingIndicator.SMOOTHNESS, trip), DrivingIndicator.SMOOTHNESS.icon, "", 22.dp)
+                    } else {
+                        Text("Exclu de vos chiffres", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ViimColors.muted)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Départ → arrivée, ou « Lieu indisponible ». */
+@Composable
+fun TripPlacesLine(places: TripPlaceResolver.Places?, compact: Boolean = false) {
+    Column(verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 6.dp)) {
+        listOf(Icons.Default.TripOrigin to places?.start, Icons.Default.Place to places?.end).forEach { (icon, name) ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(icon, null, tint = ViimColors.laterite, modifier = Modifier.size(if (compact) 13.dp else 16.dp))
+                Text(name ?: "Lieu indisponible", fontSize = if (compact) 12.sp else 14.sp, fontWeight = if (compact) FontWeight.Normal else FontWeight.SemiBold,
+                    color = if (name == null) ViimColors.muted else ViimColors.text, maxLines = 1)
+            }
+        }
+    }
+}
+
+/** Miniature du tracé dessinée localement. */
+@Composable
+fun RouteThumbnail(trip: StoredTrip, modifier: Modifier = Modifier) {
+    val tint = trip.vehicleType.tint
+    Box(modifier.clip(RoundedCornerShape(10.dp)).background(tint.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+        val points = if (trip.isTrustedForDisplay) trip.routePoints else emptyList()
+        if (points.size >= 2) {
+            val minLat = points.minOf { it.latitude }; val maxLat = points.maxOf { it.latitude }
+            val minLon = points.minOf { it.longitude }; val maxLon = points.maxOf { it.longitude }
+            val k = cos(Math.toRadians((minLat + maxLat) / 2))
+            Canvas(Modifier.matchParentSize().padding(10.dp)) {
+                val w = ((maxLon - minLon) * k).coerceAtLeast(1e-6); val h = (maxLat - minLat).coerceAtLeast(1e-6)
+                val scale = minOf(size.width / w, size.height / h)
+                val ox = (size.width - w * scale) / 2; val oy = (size.height - h * scale) / 2
+                fun pt(p: TripRoutePoint) = Offset((ox + (p.longitude - minLon) * k * scale).toFloat(), (size.height - oy - (p.latitude - minLat) * scale).toFloat())
+                val step = maxOf(1, points.size / 64)
+                val sampled = points.filterIndexed { i, _ -> i % step == 0 } + points.last()
+                val path = Path().apply { moveTo(pt(sampled.first()).x, pt(sampled.first()).y); sampled.drop(1).forEach { lineTo(pt(it).x, pt(it).y) } }
+                drawPath(path, tint, style = Stroke(3.5.dp.toPx(), cap = StrokeCap.Round))
+            }
+        } else {
+            Icon(Icons.Default.LocationOff, null, tint = tint)
+        }
+    }
+}
+
+/** Aide locale « Un trajet manque ? » : vérifications sur l'appareil, rien n'est stocké ni envoyé. */
+@Composable
+fun MissingTripHelpScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val power = context.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+    fun granted(p: String) = androidx.core.content.ContextCompat.checkSelfPermission(context, p) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    val checks = listOf(
+        Triple(granted(android.Manifest.permission.ACCESS_FINE_LOCATION), "Position exacte autorisée", "Paramètres → Applis → Viim → Autorisations → Position → Position exacte."),
+        Triple(android.os.Build.VERSION.SDK_INT < 29 || granted(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION), "Position « Toujours autoriser »", "Paramètres → Applis → Viim → Autorisations → Position → Toujours autoriser."),
+        Triple(android.os.Build.VERSION.SDK_INT < 29 || granted(android.Manifest.permission.ACTIVITY_RECOGNITION), "Activité physique autorisée", "Paramètres → Applis → Viim → Autorisations → Activité physique."),
+        Triple(power.isIgnoringBatteryOptimizations(context.packageName), "Batterie non restreinte", "Paramètres → Applis → Viim → Batterie → Sans restriction."),
+        Triple(!power.isPowerSaveMode, "Économiseur de batterie désactivé", "Paramètres → Batterie → Économiseur de batterie.")
+    )
+    val causes = listOf(
+        "Vous avez forcé l'arrêt de Viim : Android ne le relance pas toujours.",
+        "Le trajet était très court (moins de 2 minutes ou quelques centaines de mètres).",
+        "Le départ a été détecté tard : le début du trajet peut manquer.",
+        "Le téléphone était éteint, sans batterie ou très chaud."
+    )
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        BackHeader("Un trajet manque ?", onBack)
+        ViimCard {
+            Text("Vérifications sur ce téléphone", fontWeight = FontWeight.Bold)
+            checks.forEach { (ok, title, fix) ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(if (ok) Icons.Default.CheckCircle else Icons.Default.Error, null, tint = if (ok) ViimColors.nereGreen else ViimColors.laterite)
+                    Column {
+                        Text(title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        if (!ok) Text(fix, fontSize = 12.sp, color = ViimColors.muted)
+                    }
+                }
+            }
+            Button(
+                onClick = {
+                    runCatching {
+                        context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null)))
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = ViimColors.indigo)
+            ) { Text("Ouvrir les paramètres de Viim", fontWeight = FontWeight.Bold) }
+        }
+        ViimCard {
+            Text("Autres causes possibles", fontWeight = FontWeight.Bold)
+            causes.forEach { Text("• $it", fontSize = 13.sp, color = ViimColors.muted) }
+            Text("Viim ne peut pas reconstituer un trajet qui n'a pas été enregistré. Cette page ne stocke et n'envoie rien.", fontSize = 12.sp, color = ViimColors.muted)
+        }
+        Spacer(Modifier.height(12.dp))
     }
 }
 
 /** Portage simplifié de `TripDetailView.swift` : tracé local (sans service cartographique), métriques et fiabilité. */
 @Composable
-fun TripDetailScreen(trip: StoredTrip, onBack: () -> Unit) {
+fun TripDetailScreen(trip: StoredTrip, onBack: () -> Unit, onOpenHelp: () -> Unit) {
     val context = LocalContext.current
+    val graph = context.viim
+    val places by graph.tripPlaces.places.collectAsState()
+    LaunchedEffect(trip.id) { graph.tripPlaces.request(trip) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         BackHeader(stringResource(R.string.trip_detail_title), onBack)
         Text(ViimFormat.tripDate(trip.startMs), color = ViimColors.muted)
@@ -67,6 +251,21 @@ fun TripDetailScreen(trip: StoredTrip, onBack: () -> Unit) {
             else {
                 Text(stringResource(R.string.trip_route_unavailable_title), fontWeight = FontWeight.Bold)
                 Text(stringResource(R.string.trip_route_unavailable_detail), fontSize = 13.sp, color = ViimColors.muted)
+            }
+        }
+        ViimCard {
+            Row(verticalAlignment = Alignment.Top) {
+                Box(Modifier.weight(1f)) { TripPlacesLine(places[trip.id]) }
+                if (trip.isTrustedForDisplay) Text(ViimFormat.duration(context, trip.durationSec), fontWeight = FontWeight.Bold, fontSize = 13.sp, color = ViimColors.muted)
+            }
+            if (trip.role != TripRole.PASSAGER_TRANSPORT) {
+                HorizontalDivider(color = ViimColors.cardBorder)
+                Text("Repères du trajet", fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                    TripMarkerDot(DrivingIndicators.marker(DrivingIndicator.SPEED, trip), DrivingIndicator.SPEED.icon, "Vitesse", 44.dp)
+                    TripMarkerDot(DrivingIndicators.marker(DrivingIndicator.SMOOTHNESS, trip), DrivingIndicator.SMOOTHNESS.icon, "Variations", 44.dp)
+                }
+                Text("Vert : score estimé d'au moins ${DrivingIndicators.MARKER_THRESHOLD}/100. Pointillés : pas assez de données.", fontSize = 12.sp, color = ViimColors.muted)
             }
         }
         if (trip.isTrustedForDisplay) ViimCard {
@@ -88,7 +287,7 @@ fun TripDetailScreen(trip: StoredTrip, onBack: () -> Unit) {
             InfoRow(stringResource(R.string.trip_detail_points), trip.routePoints.size.toString())
         }
         if (trip.isTrustedForDisplay && trip.score != null) ViimCard {
-            listOf(R.string.driving_criteria_speed to trip.speedScore, R.string.driving_criteria_smoothness to trip.fluidityScore, R.string.driving_criteria_eco to trip.ecoScore)
+            listOf(R.string.driving_criteria_speed to trip.speedScore, R.string.driving_criteria_smoothness to trip.fluidityScore)
                 .forEach { (label, value) -> if (value != null) InfoRow(stringResource(label), value.toString(), scoreColor(value)) }
         }
         ViimCard {
@@ -98,6 +297,12 @@ fun TripDetailScreen(trip: StoredTrip, onBack: () -> Unit) {
             Text(stringResource(R.string.trip_quality_evidence_summary), fontSize = 12.sp, color = ViimColors.muted)
         }
         trip.fuelLiters?.takeIf { trip.isTrustedForDisplay }?.let { liters -> FuelEvidenceCard(trip, liters) }
+        Surface(onClick = onOpenHelp, shape = RoundedCornerShape(14.dp), color = ViimColors.laterite.copy(alpha = 0.08f), modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Flag, null, tint = ViimColors.laterite)
+                Text("Ce trajet est faux ou incomplet ?", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = ViimColors.laterite)
+            }
+        }
         Spacer(Modifier.height(12.dp))
     }
 }

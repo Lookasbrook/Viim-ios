@@ -26,6 +26,11 @@ import com.yamstack.viim.ui.prevention.PreventionScreen
 import com.yamstack.viim.ui.profile.ProfilScreen
 import com.yamstack.viim.ui.trips.TripDetailScreen
 import com.yamstack.viim.ui.trips.TripListScreen
+import com.yamstack.viim.ui.trips.MissingTripHelpScreen
+import com.yamstack.viim.ui.driving.IndicatorSnapshot
+import com.yamstack.viim.ui.driving.IndicatorDetailScreen
+import com.yamstack.viim.ui.driving.CalculationMethodScreen
+import com.yamstack.viim.app.viim
 
 @Composable
 fun ViimTheme(content: @Composable () -> Unit) {
@@ -52,13 +57,23 @@ private sealed interface Overlay {
     data class Profile(val suggestedVehicle: VehicleType? = null) : Overlay
     data object Trips : Overlay
     data class Trip(val trip: StoredTrip, val fromList: Boolean) : Overlay
+    data class Indicator(val snapshot: IndicatorSnapshot) : Overlay
+    data class Method(val from: Overlay?) : Overlay
+    data class MissingTrip(val from: Overlay?) : Overlay
 }
 
 @Composable
 fun ViimRoot(readiness: LocationReadiness, snapshot: ProtectionReadinessSnapshot, onRefreshPermissions: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(ViimTab.ACCUEIL) }
     var overlay by remember { mutableStateOf<Overlay?>(null) }
-    val back: () -> Unit = { overlay = (overlay as? Overlay.Trip)?.takeIf { it.fromList }?.let { Overlay.Trips } }
+    val back: () -> Unit = {
+        overlay = when (val o = overlay) {
+            is Overlay.Trip -> if (o.fromList) Overlay.Trips else null
+            is Overlay.Method -> o.from
+            is Overlay.MissingTrip -> o.from
+            else -> null
+        }
+    }
     BackHandler(overlay != null) { back() }
     Scaffold(
         containerColor = ViimColors.background,
@@ -88,8 +103,15 @@ fun ViimRoot(readiness: LocationReadiness, snapshot: ProtectionReadinessSnapshot
         Box(Modifier.padding(padding).fillMaxSize()) {
             when (val o = overlay) {
                 is Overlay.Profile -> ProfilScreen(back, suggestedVehicle = o.suggestedVehicle)
-                Overlay.Trips -> TripListScreen(back) { overlay = Overlay.Trip(it, true) }
-                is Overlay.Trip -> TripDetailScreen(o.trip, back)
+                Overlay.Trips -> TripListScreen(back, { overlay = Overlay.Trip(it, true) }, { overlay = Overlay.MissingTrip(Overlay.Trips) })
+                is Overlay.Trip -> TripDetailScreen(o.trip, back) { overlay = Overlay.MissingTrip(o) }
+                is Overlay.Indicator -> {
+                    val graphState by androidx.compose.ui.platform.LocalContext.current.viim.tripManager.state.collectAsState()
+                    val profile by androidx.compose.ui.platform.LocalContext.current.viim.profiles.profile.collectAsState()
+                    IndicatorDetailScreen(o.snapshot, profile?.vehicle ?: VehicleType.MOTO, graphState.recentTrips, back) { overlay = Overlay.Method(o) }
+                }
+                is Overlay.Method -> CalculationMethodScreen(back)
+                is Overlay.MissingTrip -> MissingTripHelpScreen(back)
                 null -> when (tab) {
                     ViimTab.ACCUEIL -> AccueilScreen(
                         readiness = readiness,
@@ -100,7 +122,12 @@ fun ViimRoot(readiness: LocationReadiness, snapshot: ProtectionReadinessSnapshot
                         onOpenProfile = { suggested -> overlay = Overlay.Profile(suggested) },
                         onOpenPrevention = { tab = ViimTab.PREVENTION }
                     )
-                    ViimTab.CONDUITE -> ConduiteScreen()
+                    ViimTab.CONDUITE -> ConduiteScreen(
+                        onOpenTrip = { overlay = Overlay.Trip(it, false) },
+                        onOpenAllTrips = { overlay = Overlay.Trips },
+                        onOpenIndicator = { overlay = Overlay.Indicator(it) },
+                        onOpenMethod = { overlay = Overlay.Method(null) }
+                    )
                     ViimTab.ASSISTANCE -> AssistanceScreen(snapshot, onRefreshPermissions)
                     ViimTab.PREVENTION -> PreventionScreen()
                 }

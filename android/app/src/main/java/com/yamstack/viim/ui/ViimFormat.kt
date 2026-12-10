@@ -20,6 +20,7 @@ object ViimFormat {
     fun approxLiters(liters: Double) = String.format(locale, "≈ %.1f L", liters)
     fun approxMoney(minorUnits: Long, currency: com.yamstack.viim.fuel.SupportedCurrency) =
         "≈ ${money(minorUnits, currency)}"
+    fun dayMonth(ms: Long): String = DateTimeFormatter.ofPattern("d MMM", locale).format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
     fun shortDate(ms: Long): String = DateTimeFormatter.ofPattern("d MMM yyyy", locale).format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
     fun tripDate(ms: Long): String = DateTimeFormatter.ofPattern("d MMMM, HH:mm", locale).format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
     fun time(ms: Long): String = DateTimeFormatter.ofPattern("HH:mm", locale).format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))

@@ -67,7 +67,7 @@ object EmergencyNumberCatalog {
     }
 }
 
-private enum class AssistanceRoute { HOME, LOCATION, CONTACTS, MEDICAL, COLLISION_REVIEW }
+private enum class AssistanceRoute { HOME, GUIDE, LOCATION, CONTACTS, MEDICAL, COLLISION_REVIEW }
 
 @Composable
 fun AssistanceScreen(snapshot: ProtectionReadinessSnapshot, onContactsChanged: () -> Unit) {
@@ -75,6 +75,7 @@ fun AssistanceScreen(snapshot: ProtectionReadinessSnapshot, onContactsChanged: (
     BackHandler(route != AssistanceRoute.HOME) { route = AssistanceRoute.HOME }
     when (route) {
         AssistanceRoute.HOME -> AssistanceHome(snapshot) { route = it }
+        AssistanceRoute.GUIDE -> SubScreen("Guide accident", { route = AssistanceRoute.HOME }) { AccidentGuideContent() }
         AssistanceRoute.LOCATION -> SubScreen(stringResource(R.string.assistance_location_title), { route = AssistanceRoute.HOME }) { LocationContent() }
         AssistanceRoute.CONTACTS -> SubScreen(stringResource(R.string.assistance_contacts_title), { route = AssistanceRoute.HOME }) { ContactsContent(onContactsChanged) }
         AssistanceRoute.MEDICAL -> SubScreen(stringResource(R.string.assistance_medical_title), { route = AssistanceRoute.HOME }) { MedicalContent() }
@@ -138,6 +139,9 @@ private fun AssistanceHome(snapshot: ProtectionReadinessSnapshot, open: (Assista
 
         // Actions rapides cliquables (sans duplication de boutons)
         ViimCard {
+            Box(Modifier.fillMaxWidth().clickable { open(AssistanceRoute.GUIDE) }) {
+                StatusRow(Icons.Default.FormatListNumbered, "Guide accident", "Hors ligne", ViimColors.laterite)
+            }
             Box(Modifier.fillMaxWidth().clickable { open(AssistanceRoute.LOCATION) }) {
                 StatusRow(Icons.Default.LocationOn, stringResource(R.string.assistance_location_title), stringResource(R.string.assistance_row_open), ViimColors.blue)
             }

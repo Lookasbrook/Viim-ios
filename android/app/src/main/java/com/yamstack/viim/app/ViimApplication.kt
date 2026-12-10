@@ -32,6 +32,7 @@ class ViimGraph(private val context: Context) {
     val tripStore = TripStore(db)
     val fuelFillUps by lazy { FuelFillUpStore(db.fuelFillUpDao()) }
     val tripManager by lazy { TripManager(tripStore, fuelFillUps) }
+    val tripPlaces by lazy { com.yamstack.viim.trip.TripPlaceResolver(context.applicationContext) }
     private val enrichmentScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
     val fuelCostEnricher by lazy { com.yamstack.viim.fuel.TripFuelCostEnricher(tripManager, com.yamstack.viim.fuel.AndroidTripEndpointLocalityResolver(context.applicationContext)) }
     val healthJournal by lazy { com.yamstack.viim.diagnostics.CollectionHealthJournal(java.io.File(context.noBackupFilesDir, "ViimCollectionHealth.json")) }

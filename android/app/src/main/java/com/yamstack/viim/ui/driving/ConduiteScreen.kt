@@ -36,6 +36,8 @@ import com.yamstack.viim.location.LocationTrackingService
 import com.yamstack.viim.trip.DrivingCriterionKind
 import com.yamstack.viim.trip.DrivingInsights
 import com.yamstack.viim.trip.DrivingSummary
+import com.yamstack.viim.trip.DrivingIndicator
+import com.yamstack.viim.trip.StoredTrip
 import com.yamstack.viim.trip.TripMetricsCalculator
 import com.yamstack.viim.ui.ViimFormat
 import com.yamstack.viim.ui.design.*
@@ -46,7 +48,12 @@ import java.util.Locale
 
 /** Écran « Votre conduite » aligné sur la charte Harmattan (9 blocs ordonnés). */
 @Composable
-fun ConduiteScreen() {
+fun ConduiteScreen(
+    onOpenTrip: (StoredTrip) -> Unit,
+    onOpenAllTrips: () -> Unit,
+    onOpenIndicator: (IndicatorSnapshot) -> Unit,
+    onOpenMethod: () -> Unit
+) {
     val context = LocalContext.current
     val graph = context.viim
     val scope = rememberCoroutineScope()
@@ -66,9 +73,9 @@ fun ConduiteScreen() {
     val displayScore = TripMetricsCalculator.summaryScoreMetric(s).value
     val weakest = DrivingInsights.weakestCriterion(s)
 
-    var showStyle by remember { mutableStateOf(false) }
-    BackHandler(showStyle) { showStyle = false }
-    if (showStyle) return DrivingStyleDetail(s) { showStyle = false }
+    val indicators = remember(state.recentTrips, s, vehicle) {
+        DrivingIndicator.entries.map { IndicatorSnapshot.make(it, s, state.recentTrips, vehicle, nowMs) }
+    }
 
     val latestRecentTrip = remember(state.recentTrips, nowMs) {
         state.recentTrips.firstOrNull { (nowMs - it.endMs) in 0L..(48L * 3600_000L) }
@@ -146,7 +153,19 @@ fun ConduiteScreen() {
             }
         }
 
-        // 3. Grille 3×2 « Vos chiffres »
+        // 3. Vos indicateurs, comparés à vos 30 jours précédents
+        SectionTitle("Vos indicateurs · 30 derniers jours")
+        indicators.forEach { snap -> IndicatorCard(snap) { onOpenIndicator(snap) } }
+
+        // 4. Derniers trajets
+        SectionTitle("Derniers trajets") {
+            TextButton(onClick = onOpenAllTrips) { Text("Mes trajets", fontWeight = FontWeight.Bold, color = ViimColors.indigo) }
+        }
+        if (state.recentTrips.isEmpty()) ViimCard {
+            Text("Vos trajets apparaîtront ici dès le premier déplacement confirmé.", fontSize = 13.sp, color = ViimColors.muted)
+        } else RecentTripsRow(state.recentTrips.take(6), onOpenTrip)
+
+        // 5. Grille 3×2 « Vos chiffres »
         SectionTitle(stringResource(R.string.driving_numbers_section))
         val avgSpeed = DrivingInsights.avgSpeedKmh(s)
         val avgDist = DrivingInsights.avgDistanceKm(s)
@@ -215,38 +234,9 @@ fun ConduiteScreen() {
             Text(sourceFooter, fontSize = 12.sp, color = ViimColors.muted)
         }
 
-        // 5. Cette semaine vs la précédente (affiché seulement si >= 3 trajets fiables par semaine)
-        weeklyTrend?.let { trend ->
-            SectionTitle(stringResource(R.string.driving_weekly_title)) {
-                TrendChip(delta = trend.delta)
-            }
-            ViimCard {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(stringResource(R.string.driving_weekly_currentLabel), fontSize = 12.sp, color = ViimColors.muted)
-                        Text("${trend.currentScore} / 100", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = ViimColors.indigo)
-                        Text(
-                            stringResource(R.string.driving_weekly_subFormat, trend.currentTripCount, ViimFormat.distance(context, trend.currentKm)),
-                            fontSize = 12.sp,
-                            color = ViimColors.muted
-                        )
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(stringResource(R.string.driving_weekly_previousLabel), fontSize = 12.sp, color = ViimColors.muted)
-                        Text("${trend.previousScore} / 100", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = ViimColors.text)
-                        Text(
-                            stringResource(R.string.driving_weekly_subFormat, trend.previousTripCount, ViimFormat.distance(context, trend.previousKm)),
-                            fontSize = 12.sp,
-                            color = ViimColors.muted
-                        )
-                    }
-                }
-            }
-        }
-
-        // 6. Ce qui compte dans votre note
-        SectionTitle(stringResource(R.string.driving_criteria_section))
-        Criteria(s, weakest = weakest)
+        // 7. Pour des trajets bien enregistrés
+        SectionTitle("Pour des trajets bien enregistrés")
+        RecordingTipsRow()
 
         // 7. Conseil du moment dynamique
         if (displayScore != null || s.includedTripCount > 0) {
@@ -272,14 +262,14 @@ fun ConduiteScreen() {
             )
         }
 
-        // 9. Bouton [Comprendre ma note]
+        // 9. Méthode de calcul
         Button(
-            onClick = { showStyle = true },
+            onClick = onOpenMethod,
             modifier = Modifier.fillMaxWidth().height(48.dp),
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = ViimColors.indigo)
         ) {
-            Text(stringResource(R.string.driving_action_style), fontWeight = FontWeight.Bold)
+            Text("Méthode de calcul", fontWeight = FontWeight.Bold)
         }
 
         Spacer(Modifier.height(12.dp))
@@ -312,63 +302,6 @@ private fun RoleChoiceChip(
 }
 
 @Composable
-private fun Criteria(s: DrivingSummary, weakest: DrivingCriterionKind?) {
-    Criterion(
-        title = stringResource(R.string.driving_criteria_speed),
-        score = s.avgSpeedScore,
-        detail = stringResource(if (s.avgSpeedScore != null) R.string.driving_criteria_speed_detail_real else R.string.driving_criteria_speed_detail),
-        pulseTwice = weakest == DrivingCriterionKind.SPEED && (s.avgSpeedScore ?: 100) < 80
-    )
-    Criterion(
-        title = stringResource(R.string.driving_criteria_smoothness),
-        score = s.avgFluidityScore,
-        detail = stringResource(if (s.avgFluidityScore != null) R.string.driving_criteria_smoothness_detail_real else R.string.driving_criteria_smoothness_detail),
-        pulseTwice = weakest == DrivingCriterionKind.SMOOTHNESS && (s.avgFluidityScore ?: 100) < 80
-    )
-    if (s.avgEcoScore != null) {
-        Criterion(
-            title = stringResource(R.string.driving_criteria_eco),
-            score = s.avgEcoScore,
-            detail = stringResource(R.string.driving_criteria_eco_detail_real),
-            pulseTwice = weakest == DrivingCriterionKind.ECO && s.avgEcoScore < 80
-        )
-    }
-}
-
-/** Détail explicatif de « Votre note ». */
-@Composable
-private fun DrivingStyleDetail(s: DrivingSummary, onBack: () -> Unit) {
-    val context = LocalContext.current
-    val displayScore = TripMetricsCalculator.summaryScoreMetric(s).value
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.onboarding_action_back)) }
-            Text(stringResource(R.string.driving_portrait_title), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = ViimColors.indigo)
-        }
-        ViimCard {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        StatTile(s.includedTripCount.toString(), stringResource(R.string.driving_stat_trips), Modifier.weight(1f))
-                        StatTile(ViimFormat.distance(context, s.totalKm), stringResource(R.string.driving_stat_distance), Modifier.weight(1f))
-                    }
-                }
-                SunScoreGauge(score = displayScore, onDark = false)
-            }
-        }
-        ViimCard {
-            Text(stringResource(R.string.driving_portrait_title), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = ViimColors.text)
-            Text(stringResource(R.string.driving_portrait_explanation), color = ViimColors.muted, fontSize = 13.sp)
-        }
-        Criteria(s, weakest = DrivingInsights.weakestCriterion(s))
-        Spacer(Modifier.height(12.dp))
-    }
-}
-
-@Composable
 private fun performanceSubline(s: DrivingSummary, displayScore: Int?): String = when {
     displayScore == null -> stringResource(R.string.driving_performance_empty)
     s.scoreEligibleTripCount < s.includedTripCount -> stringResource(R.string.driving_performance_basedOnCoveredTrips, s.scoreEligibleTripCount, s.includedTripCount)
@@ -380,49 +313,4 @@ fun scoreColor(score: Int?): Color = when {
     score >= 80 -> ViimColors.nereGreen
     score >= 60 -> ViimColors.warningText
     else -> ViimColors.danger
-}
-
-@Composable
-private fun Criterion(
-    title: String,
-    score: Int?,
-    detail: String,
-    pulseTwice: Boolean = false
-) {
-    val reduceMotion = ViimMotion.rememberReduceMotionEnabled()
-    val scale = remember { Animatable(1f) }
-    LaunchedEffect(pulseTwice, reduceMotion) {
-        if (pulseTwice && !reduceMotion) {
-            repeat(2) {
-                scale.animateTo(1.02f, tween(ViimMotion.MICRO_MS))
-                scale.animateTo(1.0f, tween(ViimMotion.MICRO_MS))
-            }
-        } else {
-            scale.snapTo(1f)
-        }
-    }
-
-    ViimCard(modifier = Modifier.graphicsLayer(scaleX = scale.value, scaleY = scale.value)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, fontWeight = FontWeight.Bold, color = ViimColors.text, modifier = Modifier.weight(1f))
-            if (score != null) {
-                ViimChip(
-                    text = stringResource(if (score >= 80) R.string.driving_criteria_goodBadge else R.string.driving_criteria_workBadge),
-                    style = if (score >= 80) ChipStyle.SUCCESS else ChipStyle.WARNING
-                )
-                Text("$score${stringResource(R.string.driving_criteria_speed_unit)}", fontWeight = FontWeight.ExtraBold, color = scoreColor(score))
-            } else {
-                Text("--", fontWeight = FontWeight.Bold, color = ViimColors.muted)
-            }
-        }
-        if (score != null) {
-            LinearProgressIndicator(
-                progress = { score / 100f },
-                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)),
-                color = scoreColor(score),
-                trackColor = scoreColor(score).copy(alpha = .15f)
-            )
-        }
-        Text(detail, fontSize = 13.sp, color = ViimColors.muted)
-    }
 }
