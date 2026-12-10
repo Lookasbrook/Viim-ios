@@ -277,7 +277,7 @@ fun ConduiteScreen(
 }
 
 @Composable
-private fun RoleChoiceChip(
+internal fun RoleChoiceChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,

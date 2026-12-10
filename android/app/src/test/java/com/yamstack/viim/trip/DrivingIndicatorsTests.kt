@@ -23,6 +23,19 @@ class DrivingIndicatorsTests {
             fuel = TripFuelSnapshot(fuelFormulaVersion = "fuel-v11"), scoreFormulaVersion = scoreVersion, role = role)
     }
 
+    @Test fun currentValueFollowsContractWithoutMinimum() {
+        val trips = listOf(
+            trip(1.0, km = 10.0, speed = 90), trip(2.0, km = 30.0, speed = 70),
+            trip(3.0, km = 50.0, speed = 10, vehicle = VehicleType.VOITURE),
+            trip(4.0, km = 50.0, speed = 10, role = TripRole.PASSAGER_TRANSPORT),
+            trip(5.0, km = 50.0, speed = 10, scoreVersion = "score-v2"),
+            trip(40.0, km = 50.0, speed = 10)
+        )
+        assertEquals(75.0, DrivingIndicators.currentValue(DrivingIndicator.SPEED, trips, VehicleType.MOTO, now)!!, 0.001)
+        assertEquals(IndicatorComparison.Outcome.INSUFFICIENT_DATA, DrivingIndicators.comparison(DrivingIndicator.SPEED, trips, VehicleType.MOTO, now).outcome)
+        assertNull(DrivingIndicators.currentValue(DrivingIndicator.SPEED, emptyList(), VehicleType.MOTO, now))
+    }
+
     @Test fun insufficientDataBelowThresholds() {
         val few = (0 until 4).map { trip(it + 1.0) } + (0 until 5).map { trip(it + 35.0) }
         assertEquals(IndicatorComparison.Outcome.INSUFFICIENT_DATA, DrivingIndicators.comparison(DrivingIndicator.SPEED, few, VehicleType.MOTO, now).outcome)

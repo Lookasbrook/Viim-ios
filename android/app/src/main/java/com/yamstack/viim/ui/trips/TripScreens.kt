@@ -1,6 +1,8 @@
 package com.yamstack.viim.ui.trips
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -234,14 +236,36 @@ fun MissingTripHelpScreen(onBack: () -> Unit) {
 
 /** Portage simplifié de `TripDetailView.swift` : tracé local (sans service cartographique), métriques et fiabilité. */
 @Composable
-fun TripDetailScreen(trip: StoredTrip, onBack: () -> Unit, onOpenHelp: () -> Unit) {
+fun TripDetailScreen(initialTrip: StoredTrip, onBack: () -> Unit, onOpenHelp: () -> Unit) {
     val context = LocalContext.current
     val graph = context.viim
+    val managerState by graph.tripManager.state.collectAsState()
+    // Le trajet affiché suit le stockage : un rôle corrigé se reflète aussitôt.
+    val trip = managerState.recentTrips.firstOrNull { it.id == initialTrip.id } ?: initialTrip
+    val scope = rememberCoroutineScope()
     val places by graph.tripPlaces.places.collectAsState()
     LaunchedEffect(trip.id) { graph.tripPlaces.request(trip) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         BackHeader(stringResource(R.string.trip_detail_title), onBack)
         Text(ViimFormat.tripDate(trip.startMs), color = ViimColors.muted)
+        ViimCard {
+            Text("Qui conduisait ?", fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.yamstack.viim.ui.driving.RoleChoiceChip(
+                    label = stringResource(R.string.driving_role_driver),
+                    selected = trip.role != TripRole.PASSAGER_TRANSPORT,
+                    onClick = { scope.launch(kotlinx.coroutines.Dispatchers.IO) { graph.tripManager.updateTripRole(trip.id, TripRole.CONDUCTEUR) } },
+                    modifier = Modifier.weight(1f)
+                )
+                com.yamstack.viim.ui.driving.RoleChoiceChip(
+                    label = stringResource(R.string.driving_role_passenger),
+                    selected = trip.role == TripRole.PASSAGER_TRANSPORT,
+                    onClick = { scope.launch(kotlinx.coroutines.Dispatchers.IO) { graph.tripManager.updateTripRole(trip.id, TripRole.PASSAGER_TRANSPORT) } },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (trip.role == TripRole.PASSAGER_TRANSPORT) Text("Ce trajet est exclu de vos chiffres de conduite.", fontSize = 12.sp, color = ViimColors.muted)
+        }
         if (!trip.isTrustedForDisplay) ViimCard {
             Text(stringResource(R.string.trip_quality_needsReview_title), fontWeight = FontWeight.Bold, color = ViimColors.warningText)
             Text(stringResource(R.string.trip_quality_needsReview_detail), fontSize = 13.sp)

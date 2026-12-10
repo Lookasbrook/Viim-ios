@@ -30,18 +30,29 @@ class TripPlaceResolver(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
     private val inFlight = mutableSetOf<String>()
+    private val lastAttempt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private companion object { const val RETRY_MS = 10 * 60_000L }
     private val _places = MutableStateFlow(load())
     val places: StateFlow<Map<String, Places>> = _places
 
     fun request(trip: StoredTrip) {
-        if (!Geocoder.isPresent() || !trip.isTrustedForDisplay || trip.routePoints.size < 2) return
-        if (_places.value.containsKey(trip.id) || !synchronized(inFlight) { inFlight.add(trip.id) }) return
+        val points = trip.routePoints.filter { p ->
+            p.latitude in -90.0..90.0 && p.longitude in -180.0..180.0 && !(p.latitude == 0.0 && p.longitude == 0.0)
+        }
+        if (!Geocoder.isPresent() || !trip.isTrustedForDisplay || points.size < 2) return
+        val known = _places.value[trip.id]
+        if (known?.start != null && known.end != null) return
+        val now = System.currentTimeMillis()
+        // Une extrémité en échec est retentée au plus toutes les 10 minutes.
+        if (lastAttempt[trip.id]?.let { now - it < RETRY_MS } == true) return
+        if (!synchronized(inFlight) { inFlight.add(trip.id) }) return
+        lastAttempt[trip.id] = now
         scope.launch {
             mutex.withLock {
-                val start = name(trip.routePoints.first().latitude, trip.routePoints.first().longitude)
-                val end = name(trip.routePoints.last().latitude, trip.routePoints.last().longitude)
+                val start = known?.start ?: name(points.first().latitude, points.first().longitude)
+                val end = known?.end ?: name(points.last().latitude, points.last().longitude)
                 synchronized(inFlight) { inFlight.remove(trip.id) }
-                if (start != null || end != null) {
+                if ((start != null || end != null) && Places(start, end) != known) {
                     _places.value = _places.value + (trip.id to Places(start, end))
                     prefs.edit().putString(trip.id, JSONObject().apply { put("s", start ?: ""); put("e", end ?: "") }.toString()).apply()
                 }

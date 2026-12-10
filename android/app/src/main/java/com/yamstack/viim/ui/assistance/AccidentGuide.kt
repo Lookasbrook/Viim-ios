@@ -65,7 +65,7 @@ fun AccidentGuideContent() {
         }
     }
     Text(
-        "Étapes Protéger · Alerter · Secourir issues des recommandations de premiers secours de la Croix-Rouge.",
+        "Gestes généraux de premiers secours (Protéger, Alerter, Secourir). La procédure de déclaration dépend de votre pays : en cas de doute, demandez à la police, à la gendarmerie ou à votre assureur.",
         fontSize = 11.sp, color = ViimColors.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
     )
 }

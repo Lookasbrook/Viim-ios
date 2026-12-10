@@ -50,11 +50,20 @@ object DrivingIndicators {
         if (indicator == DrivingIndicator.CONSUMPTION) trip.fuel?.fuelFormulaVersion.orEmpty() else trip.scoreFormulaVersion.orEmpty()
 
     /** Moyenne pondérée par la distance, ou null sous les seuils minimaux. */
-    fun weightedAverage(indicator: DrivingIndicator, trips: List<StoredTrip>): Double? {
+    fun weightedAverage(indicator: DrivingIndicator, trips: List<StoredTrip>, requireMinimum: Boolean = true): Double? {
         val valued = trips.mapNotNull { t -> value(indicator, t)?.takeIf { t.distanceKm > 0 }?.let { it to t.distanceKm } }
         val km = valued.sumOf { it.second }
-        if (valued.size < MINIMUM_TRIPS || km < MINIMUM_KM) return null
+        if (valued.isEmpty() || km <= 0) return null
+        if (requireMinimum && (valued.size < MINIMUM_TRIPS || km < MINIMUM_KM)) return null
         return valued.sumOf { it.first * it.second } / km
+    }
+
+    /** Valeur affichée : même contrat que la comparaison, sans seuil minimal. */
+    fun currentValue(indicator: DrivingIndicator, trips: List<StoredTrip>, vehicle: VehicleType, nowMs: Long): Double? {
+        val startA = nowMs - WINDOW_DAYS * DAY_MS
+        val windowA = eligibleTrips(trips, vehicle).filter { it.endMs in startA until nowMs }
+        val version = windowA.filter { value(indicator, it) != null }.maxByOrNull { it.endMs }?.let { formulaVersion(indicator, it) } ?: return null
+        return weightedAverage(indicator, windowA.filter { formulaVersion(indicator, it) == version }, requireMinimum = false)
     }
 
     fun comparison(indicator: DrivingIndicator, trips: List<StoredTrip>, vehicle: VehicleType, nowMs: Long): IndicatorComparison {
