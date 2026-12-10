@@ -1534,11 +1534,6 @@ struct TripDetailView: View {
                         HStack(alignment: .top) {
                             TripPlacesLine(places: placeResolver.places[liveTrip.id])
                             Spacer(minLength: 8)
-                            if liveTrip.isTrustedForDisplay {
-                                Text(DrivingValueFormatter.durationText(seconds: liveTrip.durationSec))
-                                    .font(.footnote.weight(.bold).monospacedDigit())
-                                    .foregroundStyle(ViimColors.slateMuted)
-                            }
                         }
                         if liveTrip.role == .conducteur {
                             Divider()
@@ -1616,22 +1611,22 @@ struct TripDetailView: View {
                         SummaryMetricTile(
                             value: trustedText(DrivingValueFormatter.distanceText(kilometers: liveTrip.distanceKm)),
                             labelKey: "home.metric.distance.label",
-                            color: ViimColors.blue
+                            color: ViimColors.inkNight
                         )
                         SummaryMetricTile(
                             value: trustedText(DrivingValueFormatter.durationText(seconds: liveTrip.durationSec)),
                             labelKey: "home.metric.duration.label",
-                            color: ViimColors.navy
+                            color: ViimColors.inkNight
                         )
                         SummaryMetricTile(
                             value: trustedText(DrivingValueFormatter.speedText(kmh: liveTrip.avgSpeedKmh)),
                             labelKey: "trip.detail.avgSpeed",
-                            color: ViimColors.success
+                            color: ViimColors.inkNight
                         )
                         SummaryMetricTile(
                             value: DrivingValueFormatter.speedText(maxSpeedMetric),
                             labelKey: "trip.detail.maxSpeed",
-                            color: maxSpeedMetric.confidence == .needsReview ? ViimColors.red : ViimColors.warning
+                            color: maxSpeedMetric.confidence == .needsReview ? ViimColors.warningText : ViimColors.inkNight
                         )
                         SummaryMetricTile(
                             value: fuelCostText,
