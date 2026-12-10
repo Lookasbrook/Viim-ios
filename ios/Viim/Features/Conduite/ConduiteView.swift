@@ -40,6 +40,12 @@ struct ConduiteView: View {
         )
     }
 
+    private var indicators: [IndicatorSnapshot] {
+        DrivingIndicator.allCases.map {
+            IndicatorSnapshot.make($0, summary: summary, trips: tripManager.recentTrips, vehicleType: vehicleType)
+        }
+    }
+
     private var region: PreventionRegion {
         PreventionRegion.classifyForAmbientServices(location: locationService.latestLocation)
     }
@@ -74,37 +80,67 @@ struct ConduiteView: View {
                         .staggeredAppear(hasAppeared, index: 1)
                     }
 
-                    // 3. Grille 3x2 Vos chiffres
+                    // 3. Vos indicateurs (30 jours, comparés à vos 30 jours précédents)
+                    SectionHeaderRow(title: "Vos indicateurs · 30 derniers jours", icon: "circle.dashed")
+                    ForEach(Array(indicators.enumerated()), id: \.element.id) { index, snapshot in
+                        NavigationLink {
+                            IndicatorDetailView(
+                                snapshot: snapshot,
+                                vehicleType: vehicleType,
+                                trips: tripManager.recentTrips
+                            )
+                        } label: {
+                            IndicatorCard(snapshot: snapshot, animate: hasAppeared)
+                        }
+                        .buttonStyle(PressableButtonStyle())
+                        .staggeredAppear(hasAppeared, index: 2 + index)
+                    }
+
+                    // 4. Derniers trajets
+                    HStack {
+                        SectionHeaderRow(title: "Derniers trajets", icon: "road.lanes")
+                        NavigationLink {
+                            TripsListView()
+                        } label: {
+                            Text("Mes trajets")
+                                .font(.footnote.weight(.bold))
+                                .foregroundStyle(ViimColors.indigoPagne)
+                        }
+                    }
+                    if tripManager.recentTrips.isEmpty {
+                        ViimCard {
+                            Text("Vos trajets apparaîtront ici dès le premier déplacement confirmé.")
+                                .font(.footnote)
+                                .foregroundStyle(ViimColors.slateMuted)
+                        }
+                    } else {
+                        RecentTripsCarousel(
+                            trips: Array(tripManager.recentTrips.prefix(6)),
+                            fuelSettings: onboardingStore.fuelSettings
+                        )
+                        .staggeredAppear(hasAppeared, index: 5)
+                    }
+
+                    // 5. Vos chiffres
                     SectionHeaderRow(title: "Vos chiffres · 30 derniers jours", icon: "chart.bar.fill")
                     DrivingStatsGrid(summary: summary)
-                        .staggeredAppear(hasAppeared, index: 2)
+                        .staggeredAppear(hasAppeared, index: 6)
 
-                    // 4. Carburant & Budget
+                    // 6. Carburant & Budget
                     FuelBudgetCard(
                         summary: summary,
                         fuelSettings: onboardingStore.fuelSettings
                     )
-                    .staggeredAppear(hasAppeared, index: 3)
+                    .staggeredAppear(hasAppeared, index: 7)
 
-                    // 5. Cette semaine vs la precedente
-                    WeeklyTrendCard(comparison: weeklyComparison)
-                        .staggeredAppear(hasAppeared, index: 4)
+                    // 7. Pour des trajets bien enregistrés
+                    SectionHeaderRow(title: "Pour des trajets bien enregistrés", icon: "lightbulb.fill")
+                    RecordingTipsCarousel()
 
-                    // 6. Ce qui compte dans votre note
-                    SectionHeaderRow(title: "Ce qui compte dans votre note", icon: "gauge.medium")
-                    CriteriaBreakdownSection(
-                        summary: summary,
-                        speedMetric: speedMetric,
-                        highlightedCriterion: advice.highlightedCriterion,
-                        animate: hasAppeared
-                    )
-                    .staggeredAppear(hasAppeared, index: 5)
-
-                    // 7. Conseil du moment (dynamique)
+                    // 8. Conseil du moment
                     DynamicAdviceCard(advice: advice)
-                        .staggeredAppear(hasAppeared, index: 6)
 
-                    // 8. Bons plans partenaires (optionnel, 0 animation, tout en bas)
+                    // 9. Bons plans partenaires (optionnel, tout en bas)
                     if let offer = sponsoredService.offer(for: "conduite", region: region) {
                         SponsoredSlotCard(
                             offer: offer,
@@ -112,18 +148,13 @@ struct ConduiteView: View {
                         )
                     }
 
-                    // 9. Comprendre ma note
+                    // 10. Méthode de calcul
                     NavigationLink {
-                        DrivingStyleDetailView(
-                            summary: summary,
-                            vehicleType: vehicleType,
-                            speedMetric: speedMetric,
-                            advice: advice
-                        )
+                        CalculationMethodView()
                     } label: {
                         HStack(spacing: 8) {
-                            Image(systemName: "info.circle.fill")
-                            Text("Comprendre ma note")
+                            Image(systemName: "function")
+                            Text("Méthode de calcul")
                         }
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(.white)
@@ -471,199 +502,6 @@ private struct FuelBudgetCard: View {
     }
 }
 
-private struct WeeklyTrendCard: View {
-    let comparison: DrivingWeeklyComparison?
-
-    var body: some View {
-        ViimCard {
-            VStack(alignment: .leading, spacing: 8) {
-                Label("Cette semaine vs la précédente", systemImage: "calendar")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(ViimColors.inkNight)
-
-                if let comparison {
-                    HStack(spacing: 8) {
-                        TrendDeltaItem(label: "Trajets", value: signedInt(comparison.tripsDelta))
-                        TrendDeltaItem(label: "Distance", value: "\(signedInt(comparison.kmDelta)) km")
-                        if let scoreDelta = comparison.scoreDelta {
-                            TrendDeltaItem(label: "Note", value: "\(signedInt(scoreDelta)) pt")
-                        }
-                        if let costDelta = comparison.costDeltaMinorUnits,
-                           let currency = comparison.currency {
-                            TrendDeltaItem(
-                                label: "Budget",
-                                value: "\(costDelta >= 0 ? "+" : "-")\(DrivingValueFormatter.moneyText(minorUnits: abs(costDelta), currency: currency))"
-                            )
-                        }
-                    }
-                } else {
-                    Text("Effectuez au moins 3 trajets par semaine pour comparer votre évolution.")
-                        .font(.footnote)
-                        .foregroundStyle(ViimColors.slateMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-    }
-
-    private func signedInt(_ value: Int) -> String {
-        value >= 0 ? "+\(value)" : "\(value)"
-    }
-}
-
-private struct TrendDeltaItem: View {
-    let label: String
-    let value: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value)
-                .font(.footnote.weight(.heavy).monospacedDigit())
-                .foregroundStyle(ViimColors.inkNight)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(ViimColors.slateMuted)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(8)
-        .background(ViimColors.sandBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-    }
-}
-
-private struct CriteriaBreakdownSection: View {
-    let summary: DrivingSummary
-    let speedMetric: ReliableMetric<Int>
-    let highlightedCriterion: DrivingCriterionKind?
-    let animate: Bool
-
-    var body: some View {
-        VStack(spacing: 10) {
-            CriterionBarCard(
-                icon: "speedometer",
-                title: "Vitesse",
-                detail: "Respect des allures adaptées aux rues et axes rapides.",
-                score: speedMetric.value,
-                isHighlighted: highlightedCriterion == .speed,
-                animate: animate
-            )
-
-            if let fluidity = summary.avgScoreFluidite {
-                CriterionBarCard(
-                    icon: "waveform.path.ecg",
-                    title: "Douceur",
-                    detail: "Freinages progressifs et transitions sans à-coups.",
-                    score: fluidity,
-                    isHighlighted: highlightedCriterion == .smoothness,
-                    animate: animate
-                )
-            }
-
-            if let eco = summary.avgScoreEco {
-                CriterionBarCard(
-                    icon: "leaf.fill",
-                    title: "Économie de carburant",
-                    detail: "Accélérations souples pour limiter la consommation.",
-                    score: eco,
-                    isHighlighted: highlightedCriterion == .eco,
-                    animate: animate
-                )
-            }
-        }
-    }
-}
-
-private struct CriterionBarCard: View {
-    let icon: String
-    let title: String
-    let detail: String
-    let score: Int?
-    let isHighlighted: Bool
-    let animate: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pulseStep = 0
-
-    private var chipStyle: ViimChip.Style {
-        guard let score else { return .neutral }
-        if score >= 80 { return .success }
-        if score >= 60 { return .warning }
-        return .danger
-    }
-
-    private var badgeKey: LocalizedStringKey {
-        guard let score else { return "En attente" }
-        if score >= 80 { return "Bien" }
-        if score >= 60 { return "À travailler" }
-        return "Attention"
-    }
-
-    private var barColor: Color {
-        guard let score else { return ViimColors.slateMuted }
-        if score >= 80 { return ViimColors.vertNere }
-        if score >= 60 { return ViimColors.warning }
-        return ViimColors.dangerRed
-    }
-
-    var body: some View {
-        ViimCard {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Label(title, systemImage: icon)
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(ViimColors.inkNight)
-                    Spacer()
-                    ViimChip(titleKey: badgeKey, style: chipStyle)
-                }
-
-                if let score {
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text("\(score)")
-                            .font(.system(size: 26, weight: .heavy, design: .rounded).monospacedDigit())
-                            .foregroundStyle(barColor)
-                            .contentTransition(.numericText())
-                        Text("/100")
-                            .font(.footnote.weight(.bold))
-                            .foregroundStyle(ViimColors.slateMuted)
-                    }
-
-                    AnimatedProgressBar(
-                        progress: CGFloat(score) / 100,
-                        color: barColor,
-                        animate: animate
-                    )
-                } else {
-                    Text("— / 100")
-                        .font(.system(size: 22, weight: .heavy, design: .rounded))
-                        .foregroundStyle(ViimColors.slateMuted)
-                }
-
-                Text(detail)
-                    .font(.footnote)
-                    .foregroundStyle(ViimColors.slateMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(ViimColors.soleilFaso, lineWidth: (isHighlighted && pulseStep % 2 == 1) ? 2.5 : 0)
-        )
-        .task(id: isHighlighted) {
-            guard isHighlighted, !reduceMotion else {
-                pulseStep = 0
-                return
-            }
-            for step in 1...4 {
-                try? await Task.sleep(nanoseconds: 260_000_000)
-                withAnimation(.easeInOut(duration: ViimMotion.microDuration)) {
-                    pulseStep = step
-                }
-            }
-        }
-    }
-}
-
 private struct DynamicAdviceCard: View {
     let advice: DrivingAdviceResult
 
@@ -685,51 +523,5 @@ private struct DynamicAdviceCard: View {
                 .stroke(ViimColors.soleilFaso.opacity(0.6), lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-}
-
-private struct DrivingStyleDetailView: View {
-    let summary: DrivingSummary
-    let vehicleType: VehicleType
-    let speedMetric: ReliableMetric<Int>
-    let advice: DrivingAdviceResult
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 12) {
-                DrivingSunHeroCard(
-                    summary: summary,
-                    vehicleType: vehicleType,
-                    globalScore: TripMetricsCalculator.summaryScoreMetric(summary).value,
-                    scoreDelta: nil,
-                    animate: true
-                )
-
-                ViimCard {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Comment votre note est calculée")
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(ViimColors.inkNight)
-                        Text("Viim évalue uniquement vos trajets fiables au volant ou au guidon selon trois repères simples : régularité de vitesse, douceur des freinages et économie de carburant.")
-                            .font(.footnote)
-                            .foregroundStyle(ViimColors.slateMuted)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-
-                CriteriaBreakdownSection(
-                    summary: summary,
-                    speedMetric: speedMetric,
-                    highlightedCriterion: advice.highlightedCriterion,
-                    animate: true
-                )
-
-                DynamicAdviceCard(advice: advice)
-            }
-            .padding(14)
-        }
-        .background(ViimColors.sandBackground.ignoresSafeArea())
-        .navigationTitle("Comprendre ma note")
-        .navigationBarTitleDisplayMode(.inline)
     }
 }

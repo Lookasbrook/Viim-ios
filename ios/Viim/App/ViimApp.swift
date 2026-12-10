@@ -46,6 +46,9 @@ struct ViimApp: App {
             fuelFillUpStore: FuelFillUpStore(context: context)
         )
         let onboardingStore = OnboardingStore()
+        #if DEBUG
+        DemoTripSeeder.completeOnboardingIfRequested(onboardingStore)
+        #endif
         let tripRecorder = TripRecorder(
             journal: activeTripJournal,
             tripManager: tripManager,
@@ -64,6 +67,11 @@ struct ViimApp: App {
         if persistenceRecoveryState == nil {
             tripRecorder.recoverActiveTrips()
         }
+        #if DEBUG
+        if persistenceRecoveryState == nil, let profile = onboardingStore.profile {
+            DemoTripSeeder.seedIfRequested(tripManager: tripManager, vehicleType: profile.vehicleType)
+        }
+        #endif
 
         CarburantFeatureFlags.clearPersistedDebugOverrides()
         let carburantFeatureFlags = CarburantFeatureFlags.resolved()

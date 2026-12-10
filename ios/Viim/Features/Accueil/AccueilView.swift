@@ -110,18 +110,13 @@ struct AccueilView: View {
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(ViimColors.text)
                         Spacer()
-                        if !tripManager.recentTrips.isEmpty {
-                            NavigationLink {
-                                RecentTripsListView(
-                                    trips: tripManager.recentTrips,
-                                    fuelSettings: onboardingStore.fuelSettings
-                                )
-                            } label: {
-                                Label("home.todayTrips.viewAll", systemImage: "list.bullet")
-                                    .font(.caption.weight(.bold))
-                            }
-                            .foregroundStyle(ViimColors.blue)
+                        NavigationLink {
+                            TripsListView()
+                        } label: {
+                            Label("Mes trajets", systemImage: "list.bullet")
+                                .font(.caption.weight(.bold))
                         }
+                        .foregroundStyle(ViimColors.blue)
                     }
                     .padding(.horizontal, 2)
                     .padding(.top, 2)
@@ -1454,7 +1449,7 @@ private struct RecentTripCard: View {
     }
 }
 
-private struct TripRoutePreview: View {
+struct TripRoutePreview: View {
     let trip: TripRecord
 
     var body: some View {
@@ -1530,10 +1525,11 @@ private struct RouteUnavailableMap: View {
     }
 }
 
-private struct TripDetailView: View {
+struct TripDetailView: View {
     let trip: TripRecord
     let fuelSettings: FuelSettings
     @EnvironmentObject private var tripManager: TripManager
+    @StateObject private var placeResolver = TripPlaceResolver.shared
 
     private var liveTrip: TripRecord {
         tripManager.recentTrips.first(where: { $0.id == trip.id }) ?? trip
@@ -1543,6 +1539,43 @@ private struct TripDetailView: View {
         ScrollView {
             VStack(spacing: 12) {
                 TripRouteMapSection(trip: liveTrip)
+
+                ViimCard {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(alignment: .top) {
+                            TripPlacesLine(places: placeResolver.places[liveTrip.id])
+                            Spacer(minLength: 8)
+                            if liveTrip.isTrustedForDisplay {
+                                Text(DrivingValueFormatter.durationText(seconds: liveTrip.durationSec))
+                                    .font(.footnote.weight(.bold).monospacedDigit())
+                                    .foregroundStyle(ViimColors.slateMuted)
+                            }
+                        }
+                        if liveTrip.role == .conducteur {
+                            Divider()
+                            Text("Repères du trajet")
+                                .font(.subheadline.weight(.bold))
+                            HStack(spacing: 28) {
+                                TripMarkerDot(
+                                    state: DrivingIndicators.marker(.speed, for: liveTrip),
+                                    symbol: DrivingIndicator.speed.symbol,
+                                    label: "Vitesse",
+                                    size: 44
+                                )
+                                TripMarkerDot(
+                                    state: DrivingIndicators.marker(.smoothness, for: liveTrip),
+                                    symbol: DrivingIndicator.smoothness.symbol,
+                                    label: "Variations",
+                                    size: 44
+                                )
+                            }
+                            Text("Vert : score estimé d'au moins \(DrivingIndicators.markerThreshold)/100. Pointillés : pas assez de données.")
+                                .font(.caption)
+                                .foregroundStyle(ViimColors.slateMuted)
+                        }
+                    }
+                }
+                .onAppear { placeResolver.request(liveTrip) }
 
                 ViimCard {
                     VStack(alignment: .leading, spacing: 8) {
@@ -1631,6 +1664,19 @@ private struct TripDetailView: View {
                 }
 
                 TripNavigationDataCard(trip: trip)
+
+                NavigationLink {
+                    MissingTripHelpView()
+                } label: {
+                    Label("Ce trajet est faux ou incomplet ?", systemImage: "flag")
+                        .font(.footnote.weight(.bold))
+                        .foregroundStyle(ViimColors.laterite)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14)
+                        .background(ViimColors.laterite.opacity(0.08))
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(PressableButtonStyle())
             }
             .padding(14)
         }
@@ -2147,34 +2193,6 @@ private enum TripMapRegionBuilder {
             ),
             span: MKCoordinateSpan(latitudeDelta: latitudeSpan, longitudeDelta: longitudeSpan)
         )
-    }
-}
-
-private struct RecentTripsListView: View {
-    let trips: [TripRecord]
-    let fuelSettings: FuelSettings
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 10) {
-                if trips.isEmpty {
-                    RecentTripPlaceholderCard()
-                } else {
-                    ForEach(trips) { trip in
-                        NavigationLink {
-                            TripDetailView(trip: trip, fuelSettings: fuelSettings)
-                        } label: {
-                            RecentTripCard(trip: trip, fuelSettings: fuelSettings)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-            .padding(14)
-        }
-        .background(ViimColors.background.ignoresSafeArea())
-        .navigationTitle("home.recentTrips.title")
-        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

@@ -20,10 +20,16 @@
 		10000000000000000000000B /* SensorFiltering.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10000000000000000000010B /* SensorFiltering.swift */; };
 		10000000000000000000000C /* LocationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10000000000000000000010C /* LocationService.swift */; };
 		10000000000000000000000D /* PersistenceController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10000000000000000000010D /* PersistenceController.swift */; };
+		10000000000000000000000E /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 10000000000000000000010E /* Localizable.strings */; };
+		10000000000000000000000F /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 10000000000000000000010F /* InfoPlist.strings */; };
+		100000000000000000000010 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000110 /* Assets.xcassets */; };
 		100000000000000000000011 /* OnboardingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000114 /* OnboardingStore.swift */; };
 		100000000000000000000012 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000115 /* OnboardingView.swift */; };
+		100000000000000000000013 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000116 /* LaunchScreen.storyboard */; };
 		200000000000000000000001 /* VehiclePhotoCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000101 /* VehiclePhotoCatalog.swift */; };
 		200000000000000000000002 /* VehiclePhotoCatalogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000103 /* VehiclePhotoCatalogTests.swift */; };
+		2DAB0A718AFFC6E82C878BC8 /* DemoTripSeeder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EBE2A8EE7DB6B8DDB05426B /* DemoTripSeeder.swift */; };
+		2F7F21DA53BB675AC03BDA60 /* TripsListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBCF291880ED6002C31E4EB7 /* TripsListView.swift */; };
 		300000000000000000000001 /* TripStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000101 /* TripStore.swift */; };
 		300000000000000000000002 /* TripManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000102 /* TripManager.swift */; };
 		300000000000000000000003 /* TripStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300000000000000000000103 /* TripStoreTests.swift */; };
@@ -31,6 +37,8 @@
 		400000000000000000000002 /* MotionActivityServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400000000000000000000102 /* MotionActivityServiceTests.swift */; };
 		500000000000000000000001 /* ViimDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 500000000000000000000101 /* ViimDiagnostics.swift */; };
 		600000000000000000000001 /* LocationServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 600000000000000000000101 /* LocationServiceTests.swift */; };
+		609786FD67C9B7B843B592FA /* ViimRing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 368D91FB06E445863D799761 /* ViimRing.swift */; };
+		6C2D1E1E19B71716F6502C9F /* DrivingIndicatorViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B640B06E1360BBF54CCAC85B /* DrivingIndicatorViews.swift */; };
 		700000000000000000000001 /* BackendAPIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 700000000000000000000101 /* BackendAPIClient.swift */; };
 		700000000000000000000002 /* MedicalVault.swift in Sources */ = {isa = PBXBuildFile; fileRef = 700000000000000000000102 /* MedicalVault.swift */; };
 		800000000000000000000001 /* BurkinaPhoneNumber.swift in Sources */ = {isa = PBXBuildFile; fileRef = 800000000000000000000101 /* BurkinaPhoneNumber.swift */; };
@@ -80,10 +88,9 @@
 		9H0000000000000000000003 /* AutoFuelPriceService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9H0000000000000000000103 /* AutoFuelPriceService.swift */; };
 		9H0000000000000000000004 /* RoadConditionsEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9H0000000000000000000104 /* RoadConditionsEngineTests.swift */; };
 		9H0000000000000000000005 /* viim-road-conditions-v1.json in Resources */ = {isa = PBXBuildFile; fileRef = 9H0000000000000000000105 /* viim-road-conditions-v1.json */; };
-		10000000000000000000000E /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 10000000000000000000010E /* Localizable.strings */; };
-		10000000000000000000000F /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 10000000000000000000010F /* InfoPlist.strings */; };
-		100000000000000000000010 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000110 /* Assets.xcassets */; };
-		100000000000000000000013 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000116 /* LaunchScreen.storyboard */; };
+		A5410D823F181D4D0BC15C16 /* DrivingIndicatorsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3977658F59EC3D7BEF99B05A /* DrivingIndicatorsTests.swift */; };
+		B2A0B5CDF71E33B0EE945207 /* TripPlaceResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5884D615DB6EA26109F749DC /* TripPlaceResolver.swift */; };
+		D71F4DF6033F601A4FAA9262 /* DrivingIndicators.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33724841C9F316B44009A121 /* DrivingIndicators.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -97,6 +104,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		0EBE2A8EE7DB6B8DDB05426B /* DemoTripSeeder.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = DemoTripSeeder.swift; path = Debug/DemoTripSeeder.swift; sourceTree = "<group>"; };
 		100000000000000000000101 /* ViimApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/ViimApp.swift; sourceTree = "<group>"; };
 		100000000000000000000102 /* RootTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/RootTabView.swift; sourceTree = "<group>"; };
 		100000000000000000000103 /* ViimColors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem/ViimColors.swift; sourceTree = "<group>"; };
@@ -109,25 +117,29 @@
 		10000000000000000000010A /* VehicleType.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/VehicleType.swift; sourceTree = "<group>"; };
 		10000000000000000000010B /* SensorFiltering.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/SensorFiltering.swift; sourceTree = "<group>"; };
 		10000000000000000000010C /* LocationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/LocationService.swift; sourceTree = "<group>"; };
-		200000000000000000000101 /* VehiclePhotoCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/VehiclePhotoCatalog.swift; sourceTree = "<group>"; };
-		300000000000000000000102 /* TripManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/TripManager.swift; sourceTree = "<group>"; };
-		400000000000000000000101 /* MotionActivityService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/MotionActivityService.swift; sourceTree = "<group>"; };
-		500000000000000000000101 /* ViimDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/ViimDiagnostics.swift; sourceTree = "<group>"; };
 		10000000000000000000010D /* PersistenceController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Persistence/PersistenceController.swift; sourceTree = "<group>"; };
-		300000000000000000000101 /* TripStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Persistence/TripStore.swift; sourceTree = "<group>"; };
-		100000000000000000000114 /* OnboardingStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingStore.swift; sourceTree = "<group>"; };
-		100000000000000000000115 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 		10000000000000000000010E /* Localizable.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; path = fr.lproj/Localizable.strings; sourceTree = "<group>"; };
 		10000000000000000000010F /* InfoPlist.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; path = fr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		100000000000000000000110 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		100000000000000000000111 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		100000000000000000000112 /* Viim.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Viim.entitlements; sourceTree = "<group>"; };
 		100000000000000000000113 /* Viim.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Viim.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		100000000000000000000114 /* OnboardingStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingStore.swift; sourceTree = "<group>"; };
+		100000000000000000000115 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 		100000000000000000000116 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
+		200000000000000000000101 /* VehiclePhotoCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/VehiclePhotoCatalog.swift; sourceTree = "<group>"; };
 		200000000000000000000102 /* ViimTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ViimTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		200000000000000000000103 /* VehiclePhotoCatalogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VehiclePhotoCatalogTests.swift; sourceTree = "<group>"; };
+		300000000000000000000101 /* TripStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Persistence/TripStore.swift; sourceTree = "<group>"; };
+		300000000000000000000102 /* TripManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/TripManager.swift; sourceTree = "<group>"; };
 		300000000000000000000103 /* TripStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripStoreTests.swift; sourceTree = "<group>"; };
+		33724841C9F316B44009A121 /* DrivingIndicators.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = DrivingIndicators.swift; path = Services/DrivingIndicators.swift; sourceTree = "<group>"; };
+		368D91FB06E445863D799761 /* ViimRing.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ViimRing.swift; path = DesignSystem/ViimRing.swift; sourceTree = "<group>"; };
+		3977658F59EC3D7BEF99B05A /* DrivingIndicatorsTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DrivingIndicatorsTests.swift; sourceTree = "<group>"; };
+		400000000000000000000101 /* MotionActivityService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/MotionActivityService.swift; sourceTree = "<group>"; };
 		400000000000000000000102 /* MotionActivityServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionActivityServiceTests.swift; sourceTree = "<group>"; };
+		500000000000000000000101 /* ViimDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/ViimDiagnostics.swift; sourceTree = "<group>"; };
+		5884D615DB6EA26109F749DC /* TripPlaceResolver.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TripPlaceResolver.swift; path = Services/TripPlaceResolver.swift; sourceTree = "<group>"; };
 		600000000000000000000101 /* LocationServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationServiceTests.swift; sourceTree = "<group>"; };
 		700000000000000000000101 /* BackendAPIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/BackendAPIClient.swift; sourceTree = "<group>"; };
 		700000000000000000000102 /* MedicalVault.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/MedicalVault.swift; sourceTree = "<group>"; };
@@ -162,14 +174,14 @@
 		9A0000000000000000000102 /* CollectionHealthTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionHealthTests.swift; sourceTree = "<group>"; };
 		9B0000000000000000000102 /* ViimBuild33.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = ViimBuild33.xcdatamodel; sourceTree = "<group>"; };
 		9B0000000000000000000103 /* ViimBuild41.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = ViimBuild41.xcdatamodel; sourceTree = "<group>"; };
+		9B0000000000000000000104 /* ViimBuild49.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = ViimBuild49.xcdatamodel; sourceTree = "<group>"; };
+		9B0000000000000000000105 /* ViimBuild51.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = ViimBuild51.xcdatamodel; sourceTree = "<group>"; };
 		9C0000000000000000000101 /* FuelFillUpStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Persistence/FuelFillUpStore.swift; sourceTree = "<group>"; };
 		9C0000000000000000000102 /* FuelFillUpStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FuelFillUpStoreTests.swift; sourceTree = "<group>"; };
 		9D0000000000000000000101 /* CollisionEventIntake.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/CollisionEventIntake.swift; sourceTree = "<group>"; };
 		9D0000000000000000000102 /* CollisionEventIntakeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollisionEventIntakeTests.swift; sourceTree = "<group>"; };
 		9E0000000000000000000101 /* FuelPriceGeography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/FuelPriceGeography.swift; sourceTree = "<group>"; };
 		9E0000000000000000000102 /* FuelPriceGeographyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FuelPriceGeographyTests.swift; sourceTree = "<group>"; };
-		9B0000000000000000000104 /* ViimBuild49.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = ViimBuild49.xcdatamodel; sourceTree = "<group>"; };
-		9B0000000000000000000105 /* ViimBuild51.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = ViimBuild51.xcdatamodel; sourceTree = "<group>"; };
 		9F0000000000000000000101 /* ViimVNextEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/ViimVNextEngine.swift; sourceTree = "<group>"; };
 		9F0000000000000000000102 /* ViimVNextEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViimVNextEngineTests.swift; sourceTree = "<group>"; };
 		9F0000000000000000000103 /* viim-vnext-models-v1.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "viim-vnext-models-v1.json"; sourceTree = "<group>"; };
@@ -181,11 +193,25 @@
 		9H0000000000000000000103 /* AutoFuelPriceService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services/AutoFuelPriceService.swift; sourceTree = "<group>"; };
 		9H0000000000000000000104 /* RoadConditionsEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoadConditionsEngineTests.swift; sourceTree = "<group>"; };
 		9H0000000000000000000105 /* viim-road-conditions-v1.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "viim-road-conditions-v1.json"; sourceTree = "<group>"; };
+		B640B06E1360BBF54CCAC85B /* DrivingIndicatorViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = DrivingIndicatorViews.swift; path = Features/Conduite/DrivingIndicatorViews.swift; sourceTree = "<group>"; };
+		CBCF291880ED6002C31E4EB7 /* TripsListView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TripsListView.swift; path = Features/Trajets/TripsListView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		100000000000000000000201 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = ( ); runOnlyForDeploymentPostprocessing = 0; };
-		200000000000000000000201 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = ( ); runOnlyForDeploymentPostprocessing = 0; };
+		100000000000000000000201 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		200000000000000000000201 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -247,6 +273,12 @@
 				910000000000000000000101 /* ActiveTripJournal.swift */,
 				300000000000000000000101 /* TripStore.swift */,
 				100000000000000000000304 /* Resources */,
+				33724841C9F316B44009A121 /* DrivingIndicators.swift */,
+				B640B06E1360BBF54CCAC85B /* DrivingIndicatorViews.swift */,
+				CBCF291880ED6002C31E4EB7 /* TripsListView.swift */,
+				368D91FB06E445863D799761 /* ViimRing.swift */,
+				5884D615DB6EA26109F749DC /* TripPlaceResolver.swift */,
+				0EBE2A8EE7DB6B8DDB05426B /* DemoTripSeeder.swift */,
 			);
 			path = Viim;
 			sourceTree = "<group>";
@@ -312,6 +344,7 @@
 				9F0000000000000000000102 /* ViimVNextEngineTests.swift */,
 				9G0000000000000000000102 /* RoadCompanionEngineTests.swift */,
 				9H0000000000000000000104 /* RoadConditionsEngineTests.swift */,
+				3977658F59EC3D7BEF99B05A /* DrivingIndicatorsTests.swift */,
 			);
 			path = ViimTests;
 			sourceTree = "<group>";
@@ -327,8 +360,10 @@
 				100000000000000000000201 /* Frameworks */,
 				100000000000000000000502 /* Resources */,
 			);
-			buildRules = ( );
-			dependencies = ( );
+			buildRules = (
+			);
+			dependencies = (
+			);
 			name = Viim;
 			productName = Viim;
 			productReference = 100000000000000000000113 /* Viim.app */;
@@ -342,7 +377,8 @@
 				200000000000000000000201 /* Frameworks */,
 				200000000000000000000502 /* Resources */,
 			);
-			buildRules = ( );
+			buildRules = (
+			);
 			dependencies = (
 				200000000000000000000901 /* PBXTargetDependency */,
 			);
@@ -417,7 +453,8 @@
 		200000000000000000000502 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = ( );
+			files = (
+			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
@@ -473,6 +510,12 @@
 				9H0000000000000000000001 /* WeatherClient.swift in Sources */,
 				9H0000000000000000000002 /* RoadConditionsEngine.swift in Sources */,
 				9H0000000000000000000003 /* AutoFuelPriceService.swift in Sources */,
+				D71F4DF6033F601A4FAA9262 /* DrivingIndicators.swift in Sources */,
+				6C2D1E1E19B71716F6502C9F /* DrivingIndicatorViews.swift in Sources */,
+				2F7F21DA53BB675AC03BDA60 /* TripsListView.swift in Sources */,
+				609786FD67C9B7B843B592FA /* ViimRing.swift in Sources */,
+				B2A0B5CDF71E33B0EE945207 /* TripPlaceResolver.swift in Sources */,
+				2DAB0A718AFFC6E82C878BC8 /* DemoTripSeeder.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -504,26 +547,11 @@
 				9F0000000000000000000002 /* ViimVNextEngineTests.swift in Sources */,
 				9G0000000000000000000002 /* RoadCompanionEngineTests.swift in Sources */,
 				9H0000000000000000000004 /* RoadConditionsEngineTests.swift in Sources */,
+				A5410D823F181D4D0BC15C16 /* DrivingIndicatorsTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
-
-/* Begin XCVersionGroup section */
-		9B0000000000000000000101 /* Viim.xcdatamodeld */ = {
-			isa = XCVersionGroup;
-			children = (
-				9B0000000000000000000102 /* ViimBuild33.xcdatamodel */,
-				9B0000000000000000000103 /* ViimBuild41.xcdatamodel */,
-				9B0000000000000000000104 /* ViimBuild49.xcdatamodel */,
-				9B0000000000000000000105 /* ViimBuild51.xcdatamodel */,
-			);
-			currentVersion = 9B0000000000000000000105 /* ViimBuild51.xcdatamodel */;
-			path = Persistence/Viim.xcdatamodeld;
-			sourceTree = "<group>";
-			versionGroupType = wrapper.xcdatamodel;
-		};
-/* End XCVersionGroup section */
 
 /* Begin PBXTargetDependency section */
 		200000000000000000000901 /* PBXTargetDependency */ = {
@@ -652,8 +680,8 @@
 		100000000000000000000703 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Viim/Resources/Viim.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 52;
@@ -676,8 +704,8 @@
 		100000000000000000000704 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Viim/Resources/Viim.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 52;
@@ -766,6 +794,22 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCVersionGroup section */
+		9B0000000000000000000101 /* Viim.xcdatamodeld */ = {
+			isa = XCVersionGroup;
+			children = (
+				9B0000000000000000000102 /* ViimBuild33.xcdatamodel */,
+				9B0000000000000000000103 /* ViimBuild41.xcdatamodel */,
+				9B0000000000000000000104 /* ViimBuild49.xcdatamodel */,
+				9B0000000000000000000105 /* ViimBuild51.xcdatamodel */,
+			);
+			currentVersion = 9B0000000000000000000105 /* ViimBuild51.xcdatamodel */;
+			path = Persistence/Viim.xcdatamodeld;
+			sourceTree = "<group>";
+			versionGroupType = wrapper.xcdatamodel;
+		};
+/* End XCVersionGroup section */
 	};
 	rootObject = 100000000000000000000601 /* Project object */;
 }
