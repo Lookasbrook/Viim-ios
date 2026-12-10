@@ -269,7 +269,7 @@ final class LocationService: NSObject, ObservableObject {
         static let verificationStartedAtKey = "viim.location.verificationStartedAt"
         static let verificationWindow: TimeInterval = 120
         static let verificationHardLimit: TimeInterval = 300
-        static let verificationCandidateFreshness: TimeInterval = 30
+        static let verificationCandidateFreshness: TimeInterval = 60
         static let departureAnchorMaximumAge: TimeInterval = 120
         static let departureAnchorMaximumAccuracyMeters: CLLocationAccuracy = 100
         static let publishedSpeedMaximumAge: TimeInterval = 15
@@ -444,7 +444,7 @@ final class LocationService: NSObject, ObservableObject {
         let elapsed = now.timeIntervalSince(monitoringStartedAt)
         guard elapsed >= Constants.verificationWindow else { return false }
         // Un candidat encore alimente (point en mouvement de moins de 30 s)
-        // obtient un seul prolongement, borne : un depart reel n'est pas perdu
+        // (point de moins de 60 s) obtient un prolongement borne : un depart reel n'est pas perdu
         // et le GPS ne reste jamais allume indefiniment sans trajet.
         if tripPhase == .starting,
            elapsed < Constants.verificationHardLimit,
@@ -1656,8 +1656,10 @@ extension LocationService: CLLocationManagerDelegate {
         lastLocationBatchReceivedAt = receivedAt
         // Un point demande pour le contexte (meteo, prix) n'alimente ni la
         // detection de trajet ni la promotion en GPS continu.
+        // Seul un point qui montre une vitesse de depart echappe a ce routage :
+        // un point immobile (meme sans position connue) ne relance pas le GPS.
         if pendingContextRequest, !isMonitoring,
-           !(canTrackInBackground && shouldPromotePassiveWakeupToContinuousMonitoring(locations)) {
+           !locations.contains(where: { isUsable($0) && $0.speed * 3.6 >= Constants.startSpeedThresholdKmh }) {
             pendingContextRequest = false
             if let fix = locations.filter(isUsable).max(by: { $0.timestamp < $1.timestamp }),
                latestLocation == nil || fix.timestamp >= latestLocation!.timestamp {
