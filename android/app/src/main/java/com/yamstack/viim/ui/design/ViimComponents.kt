@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsBike
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.TwoWheeler
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -484,5 +485,33 @@ fun InfoRow(label: String, value: String, valueColor: Color = ViimColors.text) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Text(label, color = ViimColors.muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
         Text(value, color = valueColor, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** Ligne d'action secondaire unique (miroir de `ViimLinkRow` iOS) : fond teinté léger, rayon 12, chevron. */
+@Composable
+fun ViimLinkRow(
+    icon: ImageVector,
+    title: String,
+    onClick: () -> Unit,
+    tint: Color = ViimColors.indigo,
+    detail: String? = null
+) {
+    Surface(onClick = onClick, shape = RoundedCornerShape(12.dp), color = tint.copy(alpha = 0.07f), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = ViimColors.text, modifier = Modifier.weight(1f))
+            detail?.let { Text(it, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ViimColors.muted) }
+            Icon(Icons.Default.ChevronRight, null, tint = ViimColors.muted)
+        }
+    }
+}
+
+/** Titre d'onglet racine, identique sur les 4 onglets. */
+@Composable
+fun ScreenTitle(text: String, subtitle: String? = null) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(text, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = ViimColors.text)
+        subtitle?.let { Text(it, fontSize = 14.sp, color = ViimColors.muted) }
     }
 }

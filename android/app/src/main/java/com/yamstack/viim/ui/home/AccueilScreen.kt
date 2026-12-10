@@ -85,7 +85,11 @@ fun AccueilScreen(
     val weatherEval by graph.roadConditionsEngine.evaluation.collectAsState()
     val weatherAlert by graph.roadConditionsEngine.activeAlert.collectAsState()
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { delay(1_000); nowMs = System.currentTimeMillis() } }
+    // Horloge à la seconde seulement pendant un trajet : au repos, l'Accueil ne se redessine pas.
+    LaunchedEffect(phase) {
+        nowMs = System.currentTimeMillis()
+        while (phase != TripPhase.IDLE) { delay(1_000); nowMs = System.currentTimeMillis() }
+    }
     val speed = remember(latest, nowMs) { LocationTrackingService.currentSpeedKmh(nowMs) }
     val lastOutcome = remember(trips) { graph.tripManager.lastPersistenceOutcome }
 

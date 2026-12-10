@@ -246,13 +246,13 @@ fun TripDetailScreen(initialTrip: StoredTrip, onBack: () -> Unit, onOpenHelp: ()
     val places by graph.tripPlaces.places.collectAsState()
     LaunchedEffect(trip.id) { graph.tripPlaces.request(trip) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        BackHeader(stringResource(R.string.trip_detail_title), onBack)
+        BackHeader("Détail du trajet", onBack)
         Text(ViimFormat.tripDate(trip.startMs), color = ViimColors.muted)
         ViimCard {
             Text("Qui conduisait ?", fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 com.yamstack.viim.ui.driving.RoleChoiceChip(
-                    label = stringResource(R.string.driving_role_driver),
+                    label = if (trip.vehicleType == com.yamstack.viim.core.VehicleType.VOITURE) "Au volant" else "Au guidon",
                     selected = trip.role != TripRole.PASSAGER_TRANSPORT,
                     onClick = { scope.launch(kotlinx.coroutines.Dispatchers.IO) { graph.tripManager.updateTripRole(trip.id, TripRole.CONDUCTEUR) } },
                     modifier = Modifier.weight(1f)
@@ -296,10 +296,20 @@ fun TripDetailScreen(initialTrip: StoredTrip, onBack: () -> Unit, onOpenHelp: ()
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MetricTile(ViimFormat.distance(context, trip.distanceKm), stringResource(R.string.driving_hero_distance_label), Modifier.weight(1f))
                 MetricTile(ViimFormat.duration(context, trip.durationSec), stringResource(R.string.driving_hero_duration_label), Modifier.weight(1f))
-                MetricTile(ViimFormat.score(context, trip.score), stringResource(R.string.driving_score_title), Modifier.weight(1f))
+                MetricTile(ViimFormat.speed(context, trip.avgSpeedKmh), stringResource(R.string.trip_detail_avgSpeed), Modifier.weight(1f))
             }
         }
-        ViimCard {
+        // Données techniques repliées (parité iOS) : utiles pour vérifier, pas pour lire.
+        var showTechnical by rememberSaveable { mutableStateOf(false) }
+        Surface(onClick = { showTechnical = !showTechnical }, shape = RoundedCornerShape(16.dp), color = ViimColors.cardSurface,
+            border = androidx.compose.foundation.BorderStroke(1.dp, ViimColors.cardBorder), modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Default.Build, null, tint = ViimColors.muted, modifier = Modifier.size(18.dp))
+                Text("Détails techniques", fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Icon(if (showTechnical) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null, tint = ViimColors.muted)
+            }
+        }
+        if (showTechnical) ViimCard {
             Text(stringResource(R.string.trip_detail_gpsData), fontWeight = FontWeight.Bold)
             InfoRow(stringResource(R.string.trip_detail_start), ViimFormat.time(trip.startMs))
             InfoRow(stringResource(R.string.trip_detail_end), ViimFormat.time(trip.endMs))
@@ -310,23 +320,14 @@ fun TripDetailScreen(initialTrip: StoredTrip, onBack: () -> Unit, onOpenHelp: ()
             }
             InfoRow(stringResource(R.string.trip_detail_points), trip.routePoints.size.toString())
         }
-        if (trip.isTrustedForDisplay && trip.score != null) ViimCard {
-            listOf(R.string.driving_criteria_speed to trip.speedScore, R.string.driving_criteria_smoothness to trip.fluidityScore)
-                .forEach { (label, value) -> if (value != null) InfoRow(stringResource(label), value.toString(), scoreColor(value)) }
-        }
-        ViimCard {
+        if (showTechnical) ViimCard {
             Text(stringResource(R.string.trip_quality_evidence_title), fontWeight = FontWeight.Bold)
             InfoRow(stringResource(R.string.trip_detail_dataQuality), stringResource(trip.confidence.labelRes))
             trip.coverageRatio?.let { InfoRow(stringResource(R.string.trip_quality_evidence_gpsCoverage), ViimFormat.percent(it)) }
             Text(stringResource(R.string.trip_quality_evidence_summary), fontSize = 12.sp, color = ViimColors.muted)
         }
-        trip.fuelLiters?.takeIf { trip.isTrustedForDisplay }?.let { liters -> FuelEvidenceCard(trip, liters) }
-        Surface(onClick = onOpenHelp, shape = RoundedCornerShape(14.dp), color = ViimColors.laterite.copy(alpha = 0.08f), modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Flag, null, tint = ViimColors.laterite)
-                Text("Ce trajet est faux ou incomplet ?", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = ViimColors.laterite)
-            }
-        }
+        if (showTechnical) trip.fuelLiters?.takeIf { trip.isTrustedForDisplay }?.let { liters -> FuelEvidenceCard(trip, liters) }
+        ViimLinkRow(Icons.Default.Flag, "Ce trajet est faux ou incomplet ?", onOpenHelp, tint = ViimColors.laterite)
         Spacer(Modifier.height(12.dp))
     }
 }

@@ -460,7 +460,7 @@
     <string name="assistance_error_timeout">Serveur trop lent. Réessayez.</string>
     <string name="prevention_title">Prévention</string>
     <string name="prevention_hero_detail">Alertes route, entretien et défis sécurité.</string>
-    <string name="prevention_dangerZones_title">Zones à risque — Ouagadougou</string>
+    <string name="prevention_dangerZones_title">Zones à risque — Burkina Faso</string>
     <string name="prevention_dangerZones_source">Référence ONASER embarquée, sans mise à jour en temps réel. À vérifier avant le trajet.</string>
     <string name="prevention_dangerZones_referenceChip">Référence</string>
     <string name="prevention_dangerZones_upcoming">Les alertes automatiques à l\'approche d\'une zone arriveront avec le geofencing.</string>
@@ -502,7 +502,7 @@
     <string name="prevention_maintenance_trackingActive">Suivi actif</string>
     <string name="prevention_maintenance_odometerMissing">Odomètre requis</string>
     <string name="prevention_maintenance_odometerFormat">Odomètre estimé : %.0f km</string>
-    <string name="prevention_maintenance_needsOdometer">Renseignez votre kilométrage dans Profil pour activer les rappels d\'entretien.</string>
+    <string name="prevention_maintenance_needsOdometer">Renseignez votre kilométrage ci-dessous pour activer les rappels d\'entretien.</string>
     <string name="prevention_maintenance_oil">Vidange</string>
     <string name="prevention_maintenance_chain">Chaîne</string>
     <string name="prevention_maintenance_tires">Pneus</string>

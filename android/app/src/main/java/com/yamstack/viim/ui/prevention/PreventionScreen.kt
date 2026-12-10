@@ -97,8 +97,7 @@ fun PreventionScreen() {
     var odometerInput by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.prevention_title), fontSize = 28.sp, fontWeight = FontWeight.Bold, color = ViimColors.navy)
-        Text(stringResource(R.string.prevention_hero_detail), color = ViimColors.muted)
+        ScreenTitle(stringResource(R.string.prevention_title), stringResource(R.string.prevention_hero_detail))
 
         // Carte unique « Conditions de route » (météo réelle ou repli saisonnier si hors ligne)
         ViimCard {

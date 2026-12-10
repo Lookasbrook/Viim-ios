@@ -26,7 +26,7 @@ class TripPlaceResolver(context: Context) {
     data class Places(val start: String?, val end: String?)
 
     private val prefs = context.applicationContext.getSharedPreferences("viim.tripPlaces.v1", Context.MODE_PRIVATE)
-    private val geocoder = Geocoder(context.applicationContext, Locale.FRANCE)
+    private val geocoder = Geocoder(context.applicationContext, Locale.getDefault())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
     private val inFlight = mutableSetOf<String>()
@@ -48,7 +48,7 @@ class TripPlaceResolver(context: Context) {
         if (!synchronized(inFlight) { inFlight.add(trip.id) }) return
         lastAttempt[trip.id] = now
         scope.launch {
-            mutex.withLock {
+            try { mutex.withLock {
                 val start = known?.start ?: name(points.first().latitude, points.first().longitude)
                 val end = known?.end ?: name(points.last().latitude, points.last().longitude)
                 synchronized(inFlight) { inFlight.remove(trip.id) }
@@ -56,7 +56,7 @@ class TripPlaceResolver(context: Context) {
                     _places.value = _places.value + (trip.id to Places(start, end))
                     prefs.edit().putString(trip.id, JSONObject().apply { put("s", start ?: ""); put("e", end ?: "") }.toString()).apply()
                 }
-            }
+            } } finally { synchronized(inFlight) { inFlight.remove(trip.id) } }
         }
     }
 

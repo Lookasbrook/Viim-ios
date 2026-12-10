@@ -13,6 +13,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Functions
+import androidx.compose.material.icons.filled.LocalGasStation
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -91,27 +95,31 @@ fun ConduiteScreen(
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(stringResource(R.string.driving_title), fontSize = 28.sp, fontWeight = FontWeight.Bold, color = ViimColors.indigo)
+        ScreenTitle(stringResource(R.string.driving_title))
 
-        // 1. Hero Soleil (SunriseHorizon + SunScoreGauge + TrendChip)
-        GradientHeroCard {
-            SunriseHorizon(vehicleType = vehicle, modifier = Modifier.matchParentSize())
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(stringResource(R.string.driving_score_title), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        Text(stringResource(R.string.driving_period), fontSize = 12.sp, color = Color.White.copy(alpha = 0.82f))
-                    }
-                    weeklyTrend?.let { TrendChip(delta = it.delta) }
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    SunScoreGauge(score = displayScore, onDark = true)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(performanceSubline(s, displayScore), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-                        Text(stringResource(R.string.driving_performance_detail), fontSize = 12.sp, color = Color.White.copy(alpha = 0.80f))
-                    }
-                }
+        // 1. Synthèse 30 jours (pas de note globale : les indicateurs suffisent)
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                .background(Brush.linearGradient(listOf(ViimColors.indigo, Color(0xFF202868))))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text("30 DERNIERS JOURS", fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = Color.White.copy(alpha = 0.7f))
+            Row(Modifier.fillMaxWidth()) {
+                HeroValue(s.includedTripCount.toString(), if (s.includedTripCount > 1) "trajets" else "trajet", Modifier.weight(1f))
+                HeroValue(ViimFormat.distance(context, s.totalKm), "parcourus", Modifier.weight(1f))
+                HeroValue(ViimFormat.duration(context, s.totalDurationSec), (if (vehicle == VehicleType.VOITURE) "au volant" else "au guidon"), Modifier.weight(1f))
             }
+            androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(3.dp)) {
+                drawLine(ViimColors.gold.copy(alpha = 0.85f), androidx.compose.ui.geometry.Offset(0f, size.height / 2), androidx.compose.ui.geometry.Offset(size.width, size.height / 2),
+                    strokeWidth = 2.5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 7.dp.toPx())))
+            }
+            Text(
+                if (s.includedTripCount == 0) "Vos chiffres apparaîtront après votre premier trajet confirmé."
+                else "Trajets ${(if (vehicle == VehicleType.VOITURE) "au volant" else "au guidon")} uniquement : les trajets passager sont exclus.",
+                fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.85f)
+            )
         }
 
         // 2. Sélecteur « Vous étiez… [Au volant | Passager] » sur le dernier trajet < 48 h
@@ -129,7 +137,7 @@ fun ConduiteScreen(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RoleChoiceChip(
-                        label = stringResource(R.string.driving_role_driver),
+                        label = if (recent.vehicleType == VehicleType.VOITURE) "Au volant" else "Au guidon",
                         selected = recent.role != TripRole.PASSAGER_TRANSPORT,
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -157,66 +165,44 @@ fun ConduiteScreen(
         SectionTitle("Vos indicateurs · 30 derniers jours")
         indicators.forEach { snap -> IndicatorCard(snap) { onOpenIndicator(snap) } }
 
-        // 4. Derniers trajets
-        SectionTitle("Derniers trajets") {
-            TextButton(onClick = onOpenAllTrips) { Text("Mes trajets", fontWeight = FontWeight.Bold, color = ViimColors.indigo) }
-        }
-        if (state.recentTrips.isEmpty()) ViimCard {
-            Text("Vos trajets apparaîtront ici dès le premier déplacement confirmé.", fontSize = 13.sp, color = ViimColors.muted)
-        } else RecentTripsRow(state.recentTrips.take(6), onOpenTrip)
+        // 4. Tous les trajets (la liste vit dans « Mes trajets », pas en double ici)
+        ViimLinkRow(Icons.AutoMirrored.Filled.List, "Mes trajets", onOpenAllTrips, detail = state.recentTrips.size.takeIf { it > 0 }?.toString())
 
-        // 5. Grille 3×2 « Vos chiffres »
-        SectionTitle(stringResource(R.string.driving_numbers_section))
-        val avgSpeed = DrivingInsights.avgSpeedKmh(s)
-        val avgDist = DrivingInsights.avgDistanceKm(s)
-        val nightPct = DrivingInsights.nightSharePercent(s)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatTile(s.includedTripCount.toString(), stringResource(R.string.driving_stat_trips), Modifier.weight(1f))
-                StatTile(ViimFormat.distance(context, s.totalKm), stringResource(R.string.driving_stat_distance), Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatTile(ViimFormat.duration(context, s.totalDurationSec), stringResource(R.string.driving_stat_time), Modifier.weight(1f))
-                StatTile(avgSpeed?.let { ViimFormat.speed(context, it) } ?: "—", stringResource(R.string.driving_stat_avgSpeed), Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatTile(avgDist?.let { ViimFormat.distance(context, it) } ?: "—", stringResource(R.string.driving_stat_avgDistance), Modifier.weight(1f))
-                StatTile(nightPct?.let { "$it %" } ?: "—", stringResource(R.string.driving_stat_night), Modifier.weight(1f))
-            }
+        // 5. Autres repères
+        SectionTitle("Autres repères")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val avgSpeed = DrivingInsights.avgSpeedKmh(s)
+            val avgDist = DrivingInsights.avgDistanceKm(s)
+            val nightPct = DrivingInsights.nightSharePercent(s)
+            StatTile(avgSpeed?.let { ViimFormat.speed(context, it) } ?: "—", stringResource(R.string.driving_stat_avgSpeed), Modifier.weight(1f))
+            StatTile(avgDist?.let { ViimFormat.distance(context, it) } ?: "—", stringResource(R.string.driving_stat_avgDistance), Modifier.weight(1f))
+            StatTile(nightPct?.let { "$it %" } ?: "—", "De nuit", Modifier.weight(1f))
         }
 
-        // 4. Carburant & Budget
-        SectionTitle(stringResource(R.string.driving_fuel_section))
+        // 6. Budget carburant (le L/100 km est déjà dans l'indicateur « Consommation estimée »)
         ViimCard {
-            val lPer100 = DrivingInsights.litersPer100Km(s)
-            val liters = s.fuelLiters
-            if (liters == null || s.includedTripCount == 0) {
-                Text(stringResource(R.string.driving_eco_savings), fontSize = 13.sp, color = ViimColors.muted)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.LocalGasStation, null, tint = ViimColors.text, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Budget carburant", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ViimColors.text, modifier = Modifier.weight(1f))
+            }
+            val currency = s.fuelCurrency
+            val avgPerTrip = DrivingInsights.avgCostPerTripMinor(s)
+            val avgPer100 = DrivingInsights.avgCostPer100KmMinor(s)
+            if (avgPerTrip == null || currency == null) {
+                Text("Renseignez le prix du litre dans Profil pour estimer ce que vos trajets vous coûtent.", fontSize = 13.sp, color = ViimColors.muted)
             } else {
-                if (lPer100 != null) {
-                    Text(
-                        String.format(Locale.FRANCE, stringResource(R.string.driving_fuel_per100KmFormat), lPer100),
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = ViimColors.indigo
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StatTile(ViimFormat.approxLiters(liters), stringResource(R.string.driving_fuel_totalLabel), Modifier.weight(1f), ViimColors.indigo)
-                    val currency = s.fuelCurrency
-                    val avgPerTrip = DrivingInsights.avgCostPerTripMinor(s)
-                    if (avgPerTrip != null && currency != null) {
-                        StatTile(ViimFormat.approxMoney(avgPerTrip, currency), stringResource(R.string.driving_fuel_costPerTripLabel), Modifier.weight(1f), ViimColors.nereGreen)
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Column(Modifier.weight(1f)) {
+                        Text(ViimFormat.approxMoney(avgPerTrip, currency), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = ViimColors.text)
+                        Text(stringResource(R.string.driving_fuel_costPerTripLabel), fontSize = 12.sp, color = ViimColors.muted)
+                    }
+                    if (avgPer100 != null) Column(horizontalAlignment = Alignment.End) {
+                        Text(ViimFormat.approxMoney(avgPer100, currency), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = ViimColors.text)
+                        Text(stringResource(R.string.driving_fuel_costPer100KmLabel), fontSize = 12.sp, color = ViimColors.muted)
                     }
                 }
-                val currency = s.fuelCurrency
-                val avgPer100 = DrivingInsights.avgCostPer100KmMinor(s)
-                if (avgPer100 != null && currency != null) {
-                    InfoRow(stringResource(R.string.driving_fuel_costPer100KmLabel), ViimFormat.approxMoney(avgPer100, currency), ViimColors.nereGreen)
-                }
-            }
-            HorizontalDivider(color = ViimColors.cardBorder)
-            val sourceFooter = when (fuelSettings.priceSource) {
+                val sourceFooter = when (fuelSettings.priceSource) {
                 FuelPriceSource.OFFICIAL_PUBLIC_DATA -> stringResource(
                     R.string.driving_fuel_footerFormat,
                     stringResource(R.string.driving_fuel_sourceOfficial),
@@ -231,7 +217,8 @@ fun ConduiteScreen(
                 )
                 else -> stringResource(R.string.driving_fuel_sourceMissing)
             }
-            Text(sourceFooter, fontSize = 12.sp, color = ViimColors.muted)
+                Text(sourceFooter, fontSize = 12.sp, color = ViimColors.muted)
+            }
         }
 
         // 7. Pour des trajets bien enregistrés
@@ -263,17 +250,16 @@ fun ConduiteScreen(
         }
 
         // 9. Méthode de calcul
-        Button(
-            onClick = onOpenMethod,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = ViimColors.indigo)
-        ) {
-            Text("Méthode de calcul", fontWeight = FontWeight.Bold)
-        }
+        ViimLinkRow(Icons.Default.Functions, "Méthode de calcul", onOpenMethod)
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(24.dp))
     }
+}
+
+@Composable
+private fun HeroValue(value: String, label: String, modifier: Modifier) = Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Text(value, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 1)
+    Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.7f))
 }
 
 @Composable

@@ -1,5 +1,9 @@
 package com.yamstack.viim.ui.assistance
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -110,8 +114,7 @@ private fun AssistanceHome(snapshot: ProtectionReadinessSnapshot, open: (Assista
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(stringResource(R.string.assistance_title), fontSize = 28.sp, fontWeight = FontWeight.Bold, color = ViimColors.navy)
-        Text(stringResource(R.string.assistance_hero_detail), color = ViimColors.muted)
+        ScreenTitle(stringResource(R.string.assistance_title), "Vos actions rapides en cas d'incident.")
 
         // Urgences en tout premier
         SectionTitle(stringResource(R.string.assistance_emergency_section))
@@ -129,10 +132,10 @@ private fun AssistanceHome(snapshot: ProtectionReadinessSnapshot, open: (Assista
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                EmergencyButton(stringResource(R.string.assistance_police_title), numbers.police, Modifier.weight(1f))
-                EmergencyButton(stringResource(R.string.assistance_firefighters_title), numbers.firefighters, Modifier.weight(1f))
+                EmergencyButton(stringResource(R.string.assistance_firefighters_title), numbers.firefighters, ViimColors.red, Modifier.weight(1f))
+                EmergencyButton(stringResource(R.string.assistance_police_title), numbers.police, ViimColors.navy, Modifier.weight(1f))
                 numbers.samu?.let { samuNum ->
-                    EmergencyButton(stringResource(R.string.assistance_samu_title), samuNum, Modifier.weight(1f))
+                    EmergencyButton(stringResource(R.string.assistance_samu_title), samuNum, ViimColors.green, Modifier.weight(1f))
                 }
             }
         }
@@ -165,7 +168,8 @@ private fun AssistanceHome(snapshot: ProtectionReadinessSnapshot, open: (Assista
                 Text(stringResource(R.string.assistance_manualAlerts_title), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 ViimChip(
                     stringResource(contactStatus(snapshot.manualAlerts)),
-                    if (snapshot.manualAlerts is ManualAlertProtection.ConfiguredUnverified) ChipStyle.SUCCESS else ChipStyle.WARNING
+                    // « Configurés » sans livraison vérifiée n'est pas un succès (parité iOS).
+                    ChipStyle.WARNING
                 )
             }
             Text(stringResource(R.string.assistance_manualAlerts_detail), fontSize = 13.sp, color = ViimColors.muted)
@@ -215,6 +219,13 @@ private fun AssistanceHome(snapshot: ProtectionReadinessSnapshot, open: (Assista
             }
         }
 
+        // Contrat produit : la détection automatique reste indisponible et le dit.
+        ViimCard {
+            Text(stringResource(R.string.assistance_collisionCalibration_title), fontWeight = FontWeight.Bold)
+            ViimChip(stringResource(R.string.assistance_collisionCalibration_noAlerts), ChipStyle.WARNING)
+            Text(stringResource(R.string.assistance_collisionCalibration_detail), fontSize = 13.sp, color = ViimColors.muted)
+        }
+
         // Revue debug uniquement
         if (BuildConfig.DEBUG) {
             OutlinedButton(onClick = { open(AssistanceRoute.COLLISION_REVIEW) }, modifier = Modifier.fillMaxWidth()) {
@@ -243,17 +254,26 @@ private fun contactStatus(m: ManualAlertProtection) = when (m) {
 }
 
 @Composable
-private fun EmergencyButton(title: String, number: String?, modifier: Modifier) {
+private fun EmergencyButton(title: String, number: String?, tint: Color, modifier: Modifier) {
     val context = LocalContext.current
-    Button(
+    // Style sobre et uniforme (miroir iOS) : carte blanche, pastille de couleur, numéro lisible.
+    Surface(
         onClick = { number?.let { runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$it"))) } } },
         enabled = number != null,
-        modifier = modifier.height(72.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = ViimColors.red)
+        shape = RoundedCornerShape(16.dp),
+        color = ViimColors.cardSurface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, tint.copy(alpha = 0.35f)),
+        modifier = modifier.heightIn(min = 72.dp)
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(title, fontWeight = FontWeight.Bold, maxLines = 1)
-            Text(number?.let { stringResource(R.string.assistance_emergency_call, it) } ?: "", fontSize = 12.sp, maxLines = 1)
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(24.dp).clip(androidx.compose.foundation.shape.CircleShape).background(tint), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Call, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                }
+                Spacer(Modifier.weight(1f))
+                Text(number ?: "—", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = ViimColors.text)
+            }
+            Text(title, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ViimColors.text, maxLines = 1)
         }
     }
 }

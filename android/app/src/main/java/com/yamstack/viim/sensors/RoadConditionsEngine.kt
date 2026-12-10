@@ -306,7 +306,7 @@ class RoadConditionsEngine(
     ): RoadConditionEvaluation {
         if (snapshot == null) {
             val key = offlineFallbackKey(region, nowMs, zoneId)
-            val fb = pack.offlineSeasonalFallbacks[key]
+            val fb = if (key == UNKNOWN_REGION_KEY) UNKNOWN_REGION_COPY else pack.offlineSeasonalFallbacks[key]
                 ?: pack.offlineSeasonalFallbacks["CA_CLEAR"]
                 ?: RoadConditionsPack.defaultFallback().offlineSeasonalFallbacks.getValue("CA_CLEAR")
             val advice = if (vehicle == VehicleType.VOITURE) fb.carAdviceFr else fb.motoAdviceFr
@@ -430,18 +430,22 @@ class RoadConditionsEngine(
         return when (region) {
             PreventionRegion.BURKINA -> when (month) {
                 in 6..9 -> "BF_RAINY"
-                12, 1, 2 -> "BF_HARMATTAN"
+                11, 12, 1, 2, 3 -> "BF_HARMATTAN"
                 else -> "BF_DRY"
             }
             PreventionRegion.CANADA -> when (month) {
                 11, 12, 1, 2, 3, 4 -> "CA_WINTER"
                 else -> "CA_CLEAR"
             }
-            PreventionRegion.OUTSIDE, PreventionRegion.UNKNOWN -> "CA_CLEAR"
+            // Région inconnue : aucune saison supposée (parité iOS).
+            PreventionRegion.OUTSIDE, PreventionRegion.UNKNOWN -> UNKNOWN_REGION_KEY
         }
     }
 
     companion object {
+        const val UNKNOWN_REGION_KEY = "UNKNOWN_REGION"
+        private const val UNKNOWN_REGION_ADVICE = "Viim n'a pas encore votre position : les conditions locales s'afficheront dès qu'elle sera connue. Adaptez votre allure à ce que vous voyez."
+        val UNKNOWN_REGION_COPY = OfflineFallbackCopy("Météo indisponible", UNKNOWN_REGION_ADVICE, UNKNOWN_REGION_ADVICE)
         const val ALERT_CHANNEL_ID = "viim_weather_alerts"
         private const val REFRESH_INTERVAL_MS = 15L * 60_000L
         const val STALE_SNAPSHOT_MS = 2 * 60 * 60 * 1000L
