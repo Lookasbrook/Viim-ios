@@ -3,6 +3,7 @@ import SwiftUI
 import UIKit
 
 struct AccueilView: View {
+    @ObservedObject private var tripPlaces = TripPlaceResolver.shared
     @EnvironmentObject private var onboardingStore: OnboardingStore
     @EnvironmentObject private var locationService: LocationService
     @EnvironmentObject private var motionActivityService: MotionActivityService
@@ -130,9 +131,11 @@ struct AccueilView: View {
                                     NavigationLink {
                                         TripDetailView(trip: trip, fuelSettings: onboardingStore.fuelSettings)
                                     } label: {
-                                        RecentTripCard(trip: trip, fuelSettings: onboardingStore.fuelSettings)
+                                        // Même ligne que « Mes trajets » : un seul gabarit de trajet dans l'app.
+                                        TripListRow(trip: trip, places: tripPlaces.places[trip.id])
                                     }
                                     .buttonStyle(PressableButtonStyle())
+                                    .onAppear { tripPlaces.request(trip) }
                                 }
                             }
                         }
@@ -811,43 +814,47 @@ private struct VehicleTrackingCard: View {
     let statusStyle: ViimChip.Style
 
     var body: some View {
-        ViimCard {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 12) {
-                    VehiclePhotoThumbnail(profile: profile)
-                        .frame(width: 112, height: 84)
-
-                    VStack(alignment: .leading, spacing: 3) {
+        // Photo pleine largeur, nom posé dessus : composition propre à Viim.
+        VStack(alignment: .leading, spacing: 6) {
+            ZStack(alignment: .bottomLeading) {
+                VehiclePhotoThumbnail(profile: profile)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 150)
+                    .clipped()
+                LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .center, endPoint: .bottom)
+                HStack(alignment: .bottom) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(vehicleName)
-                            .font(.system(size: 14, weight: .heavy))
-                            .foregroundStyle(ViimColors.text)
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.8)
-
+                            .font(.system(size: 17, weight: .heavy))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                         if let vehicleYear {
                             Text(vehicleYear)
-                                .font(.caption)
-                                .foregroundStyle(ViimColors.muted)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.8))
                         }
-
-                        ViimChip(titleKey: statusKey, style: statusStyle)
-                            .padding(.top, 2)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Spacer(minLength: 8)
+                    ViimChip(titleKey: statusKey, style: statusStyle)
                 }
+                .padding(14)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
 
-                if let attribution = photoResolution?.attribution {
-                    VehiclePhotoCreditLine(attribution: attribution)
-                } else if hasNamedVehicle {
-                    // Le repli silhouette est volontaire (pas de photo verifiee
-                    // pour ce modele), mais sans cette ligne il se lit comme un
-                    // bug d'affichage. Cf. incident 2026-09-09.
-                    Text("vehicle.photo.unavailable")
-                        .font(.caption2)
-                        .foregroundStyle(ViimColors.muted)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.75)
-                }
+            if let attribution = photoResolution?.attribution {
+                VehiclePhotoCreditLine(attribution: attribution)
+                    .padding(.horizontal, 6)
+            } else if hasNamedVehicle {
+                // Le repli silhouette est volontaire (pas de photo verifiee
+                // pour ce modele), mais sans cette ligne il se lit comme un
+                // bug d'affichage. Cf. incident 2026-09-09.
+                Text("vehicle.photo.unavailable")
+                    .font(.caption2)
+                    .foregroundStyle(ViimColors.muted)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.75)
+                    .padding(.horizontal, 6)
             }
         }
     }
@@ -898,10 +905,11 @@ private struct VehiclePhotoCreditLine: View {
             Text(verbatim: "·")
             Text("vehicle.photo.modified")
         }
-        .font(.caption2)
-        .foregroundStyle(ViimColors.muted)
-        .lineLimit(2)
-        .minimumScaleFactor(0.75)
+        .font(.system(size: 10))
+        .foregroundStyle(ViimColors.muted.opacity(0.8))
+        .tint(ViimColors.muted)
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
         .accessibilityElement(children: .combine)
     }
 }
@@ -910,39 +918,21 @@ private struct VehiclePhotoThumbnail: View {
     let profile: UserProfile?
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
+        // Remplit le cadre donné par le parent (bannière pleine largeur).
+        ZStack {
             if let resolution = VehiclePhotoCatalog.resolve(for: profile) {
                 Image(resolution.assetName)
                     .resizable()
                     .scaledToFill()
-                    .frame(width: 112, height: 84)
-                    .clipped()
-
-                LinearGradient(
-                    colors: [.clear, ViimColors.text.opacity(0.45)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
             } else {
-                Color(hex: 0xEDF3F8)
-                VehicleIllustration(type: vehicleType, width: 102)
-                    .frame(width: 102, height: 62)
+                LinearGradient(colors: [Color(hex: 0xEDF3F8), Color(hex: 0xDCE5EE)], startPoint: .top, endPoint: .bottom)
+                VehicleIllustration(type: vehicleType, width: 150)
+                    .frame(width: 150, height: 90)
+                    .offset(y: -12)
             }
-
-            Image(systemName: vehicleType.symbolName)
-                .font(.caption.weight(.bold))
-                .foregroundStyle(.white)
-                .frame(width: 26, height: 26)
-                .background(vehicleType.tint)
-                .clipShape(Circle())
-                .padding(7)
         }
-        .frame(width: 112, height: 84)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Color.white.opacity(0.9), lineWidth: 1)
-        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
         .shadow(color: ViimColors.text.opacity(0.12), radius: 6, x: 0, y: 3)
         .accessibilityHidden(true)
     }
@@ -1192,14 +1182,13 @@ private struct DailySummaryCard: View {
                         labelKey: "home.metric.distance.label"
                     )
                     SummaryMetricTile(
-                        value: DrivingValueFormatter.scoreText(scoreMetric),
-                        labelKey: "home.metric.score.label",
-                        color: scoreColor
+                        value: DrivingValueFormatter.durationText(seconds: summary.totalDurationSec),
+                        labelKey: "home.metric.duration.label"
                     )
                     SummaryMetricTile(
                         value: costText,
                         labelKey: "home.metric.cost.label",
-                        color: ViimColors.green
+                        color: costMetric.value != nil ? ViimColors.inkNight : ViimColors.slateMuted
                     )
                 }
             }
@@ -1592,13 +1581,13 @@ struct TripDetailView: View {
                                 }
                             )
                         ) {
-                            Text("Au volant / guidon").tag(TripRole.conducteur)
+                            Text(liveTrip.vehicleType.driverRoleLabel).tag(TripRole.conducteur)
                             Text("Passager").tag(TripRole.passagerTransport)
                         }
                         .pickerStyle(.segmented)
 
                         if liveTrip.role == .passagerTransport {
-                            Text("Trajet passager : exclu de votre note et de la consommation carburant.")
+                            Text("Trajet passager : exclu de vos chiffres de conduite et du budget carburant.")
                                 .font(.footnote)
                                 .foregroundStyle(ViimColors.slateMuted)
                         }
@@ -1625,17 +1614,17 @@ struct TripDetailView: View {
                 ViimCard {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 12) {
                         SummaryMetricTile(
-                            value: trustedText(DrivingValueFormatter.distanceText(kilometers: trip.distanceKm)),
+                            value: trustedText(DrivingValueFormatter.distanceText(kilometers: liveTrip.distanceKm)),
                             labelKey: "home.metric.distance.label",
                             color: ViimColors.blue
                         )
                         SummaryMetricTile(
-                            value: trustedText(DrivingValueFormatter.durationText(seconds: trip.durationSec)),
+                            value: trustedText(DrivingValueFormatter.durationText(seconds: liveTrip.durationSec)),
                             labelKey: "home.metric.duration.label",
                             color: ViimColors.navy
                         )
                         SummaryMetricTile(
-                            value: trustedText(DrivingValueFormatter.speedText(kmh: trip.avgSpeedKmh)),
+                            value: trustedText(DrivingValueFormatter.speedText(kmh: liveTrip.avgSpeedKmh)),
                             labelKey: "trip.detail.avgSpeed",
                             color: ViimColors.success
                         )
@@ -1645,69 +1634,70 @@ struct TripDetailView: View {
                             color: maxSpeedMetric.confidence == .needsReview ? ViimColors.red : ViimColors.warning
                         )
                         SummaryMetricTile(
-                            value: DrivingValueFormatter.scoreText(scoreMetric),
-                            labelKey: "home.metric.score.label",
-                            color: ViimColors.success
-                        )
-                        SummaryMetricTile(
                             value: fuelCostText,
                             labelKey: "home.metric.cost.label",
-                            color: ViimColors.green
+                            color: fuelMetric.value != nil ? ViimColors.inkNight : ViimColors.slateMuted
                         )
                     }
                 }
 
-                TripMetricEvidenceCard(trip: trip)
-
-                if trip.isTrustedForDisplay, trip.fuelLiters != nil {
-                    TripFuelEvidenceCard(trip: trip)
+                // Données techniques repliées : utiles pour vérifier, pas pour lire.
+                DisclosureGroup {
+                    VStack(spacing: 12) {
+                        TripMetricEvidenceCard(trip: liveTrip)
+                        if liveTrip.isTrustedForDisplay, liveTrip.fuelLiters != nil {
+                            TripFuelEvidenceCard(trip: liveTrip)
+                        }
+                        TripNavigationDataCard(trip: liveTrip)
+                    }
+                    .padding(.top, 10)
+                } label: {
+                    Label("Détails techniques", systemImage: "wrench.and.screwdriver")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(ViimColors.inkNight)
                 }
-
-                TripNavigationDataCard(trip: trip)
+                .tint(ViimColors.slateMuted)
+                .padding(14)
+                .background(ViimColors.cardWarm, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(ViimColors.borderWarm, lineWidth: 1))
 
                 NavigationLink {
                     MissingTripHelpView()
                 } label: {
-                    Label("Ce trajet est faux ou incomplet ?", systemImage: "flag")
-                        .font(.footnote.weight(.bold))
-                        .foregroundStyle(ViimColors.laterite)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14)
-                        .background(ViimColors.laterite.opacity(0.08))
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    ViimLinkRow(icon: "flag", title: "Ce trajet est faux ou incomplet ?", tint: ViimColors.laterite)
                 }
                 .buttonStyle(PressableButtonStyle())
             }
             .padding(14)
         }
-        .background(ViimColors.background.ignoresSafeArea())
+        .viimPushedScreen()
         .navigationTitle("trip.detail.title")
         .navigationBarTitleDisplayMode(.inline)
     }
 
     private var maxSpeedMetric: ReliableMetric<Double> {
-        TripMetricsCalculator.maxSpeedMetric(for: trip)
+        TripMetricsCalculator.maxSpeedMetric(for: liveTrip)
     }
 
     private var fuelCostText: String {
-        guard trip.isTrustedForDisplay else {
+        guard liveTrip.isTrustedForDisplay else {
             return String(localized: "format.score.empty")
         }
-        let currency = trip.fuelCurrency ?? .xof
+        let currency = liveTrip.fuelCurrency ?? .xof
         let text = DrivingValueFormatter.moneyText(fuelMetric, currency: currency)
         return fuelMetric.value != nil ? "≈ \(text)" : text
     }
 
     private var scoreMetric: ReliableMetric<Int> {
-        TripMetricsCalculator.scoreMetric(for: trip)
+        TripMetricsCalculator.scoreMetric(for: liveTrip)
     }
 
     private var fuelMetric: ReliableMetric<Int> {
-        TripMetricsCalculator.fuelCostMetric(for: trip)
+        TripMetricsCalculator.fuelCostMetric(for: liveTrip)
     }
 
     private func trustedText(_ value: String) -> String {
-        trip.isTrustedForDisplay ? value : String(localized: "format.score.empty")
+        liveTrip.isTrustedForDisplay ? value : String(localized: "format.score.empty")
     }
 }
 
@@ -1978,27 +1968,17 @@ private struct TripRouteMapSection: View {
     let trip: TripRecord
 
     var body: some View {
-        ViimCard {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("trip.detail.navigation")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(ViimColors.text)
-                    Spacer()
-                    ViimChip(titleKey: "home.recentTrips.local", style: .neutral)
-                }
-
-                if validRoutePoints.count >= 2 {
-                    TripRouteMapView(routePoints: validRoutePoints, tint: trip.vehicleType.tint)
-                        .frame(height: 220)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                } else {
-                    RouteUnavailableMap()
-                        .frame(height: 220)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
+        // Carte pleine largeur, sans en-tête technique : le tracé parle de lui-même.
+        Group {
+            if validRoutePoints.count >= 2 {
+                TripRouteMapView(routePoints: validRoutePoints, tint: trip.vehicleType.tint)
+            } else {
+                RouteUnavailableMap()
             }
         }
+        .frame(height: 240)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(ViimColors.borderWarm, lineWidth: 1))
     }
 
     private var validRoutePoints: [TripRoutePoint] {

@@ -84,7 +84,7 @@ struct AccidentGuideView: View {
             }
             .padding(14)
         }
-        .background(ViimColors.sandBackground.ignoresSafeArea())
+        .viimPushedScreen()
         .navigationTitle("Guide accident")
         .navigationBarTitleDisplayMode(.inline)
     }

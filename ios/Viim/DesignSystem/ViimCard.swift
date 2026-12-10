@@ -681,3 +681,50 @@ struct PressableButtonStyle: ButtonStyle {
             .animation(.spring(response: 0.25, dampingFraction: 0.72), value: configuration.isPressed)
     }
 }
+
+/// Ligne d'action secondaire unique dans toute l'app : fond indigo léger,
+/// rayon 12, hauteur minimale 48, chevron. Remplace les boutons pleins,
+/// lavande ou contour qui variaient d'un écran à l'autre.
+struct ViimLinkRow: View {
+    let icon: String
+    let title: String
+    var tint: Color = ViimColors.indigoPagne
+    var detail: String? = nil
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(tint)
+                .frame(width: 22)
+            Text(title)
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(ViimColors.inkNight)
+            Spacer(minLength: 8)
+            if let detail {
+                Text(detail)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(ViimColors.slateMuted)
+            }
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.bold))
+                .foregroundStyle(ViimColors.slateMuted)
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 48)
+        .background(tint.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .contentShape(Rectangle())
+    }
+}
+
+extension View {
+    /// Écran poussé (détail) : fond sable, barre de navigation opaque pour que
+    /// le contenu ne passe pas sous le titre, et barre d'onglets masquée.
+    func viimPushedScreen() -> some View {
+        self
+            .background(ViimColors.sandBackground.ignoresSafeArea())
+            .toolbarBackground(ViimColors.sandBackground, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbar(.hidden, for: .tabBar)
+    }
+}

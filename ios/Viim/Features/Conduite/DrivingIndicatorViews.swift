@@ -301,19 +301,13 @@ struct IndicatorDetailView: View {
                 NavigationLink {
                     CalculationMethodView()
                 } label: {
-                    Label("Méthode de calcul", systemImage: "function")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(ViimColors.indigoPagne)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 46)
-                        .background(ViimColors.indigoPagne.opacity(0.08))
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    ViimLinkRow(icon: "function", title: "Méthode de calcul")
                 }
                 .buttonStyle(PressableButtonStyle())
             }
             .padding(14)
         }
-        .background(ViimColors.sandBackground.ignoresSafeArea())
+        .viimPushedScreen()
         .navigationTitle(indicator.shortLabel)
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -409,7 +403,7 @@ struct CalculationMethodView: View {
             }
             .padding(14)
         }
-        .background(ViimColors.sandBackground.ignoresSafeArea())
+        .viimPushedScreen()
         .navigationTitle("Méthode de calcul")
         .navigationBarTitleDisplayMode(.inline)
     }

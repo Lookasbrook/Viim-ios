@@ -58,4 +58,8 @@ enum VehicleType: String, CaseIterable, Codable, Identifiable {
         case .velo: nil
         }
     }
+
+    /// « Au guidon » pour les deux-roues, « Au volant » pour la voiture.
+    var driverRoleLabel: String { self == .voiture ? "Au volant" : "Au guidon" }
+    var drivingTimeLabel: String { self == .voiture ? "Temps au volant" : "Temps au guidon" }
 }

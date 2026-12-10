@@ -66,7 +66,11 @@ struct PreventionView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 12) {
-                    PreventionHero()
+                    Text("prevention.hero.detail")
+                        .font(.subheadline)
+                        .foregroundStyle(ViimColors.slateMuted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 2)
                         .staggeredAppear(hasAppeared, index: 0)
 
                     RoadConditionsCard(
@@ -107,7 +111,7 @@ struct PreventionView: View {
                             ViimCard {
                                 VStack(alignment: .leading, spacing: 8) {
                                     HStack {
-                                        Label("prevention.dangerZones.title", systemImage: "exclamationmark.triangle.fill")
+                                        Label("Zones à risque", systemImage: "exclamationmark.triangle.fill")
                                             .font(.system(size: 14, weight: .bold))
                                             .foregroundStyle(ViimColors.text)
                                         Spacer()

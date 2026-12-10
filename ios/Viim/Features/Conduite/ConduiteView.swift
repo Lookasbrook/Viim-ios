@@ -59,14 +59,8 @@ struct ConduiteView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 12) {
-                    // 1. Hero Soleil
-                    DrivingSunHeroCard(
-                        summary: summary,
-                        vehicleType: vehicleType,
-                        globalScore: globalScoreMetric.value,
-                        scoreDelta: weeklyComparison?.scoreDelta,
-                        animate: hasAppeared
-                    )
+                    // 1. Synthèse 30 jours (pas de note globale : les indicateurs suffisent)
+                    DrivingSummaryHero(summary: summary, vehicleType: vehicleType)
                     .staggeredAppear(hasAppeared, index: 0)
 
                     // 2. Dernier trajet (< 48 h) : Conducteur vs Passager
@@ -96,37 +90,19 @@ struct ConduiteView: View {
                         .staggeredAppear(hasAppeared, index: 2 + index)
                     }
 
-                    // 4. Derniers trajets
-                    HStack {
-                        SectionHeaderRow(title: "Derniers trajets", icon: "road.lanes")
-                        NavigationLink {
-                            TripsListView()
-                        } label: {
-                            Text("Mes trajets")
-                                .font(.footnote.weight(.bold))
-                                .foregroundStyle(ViimColors.indigoPagne)
-                        }
+                    // 4. Tous les trajets (la liste vit dans « Mes trajets », pas en double ici)
+                    NavigationLink {
+                        TripsListView()
+                    } label: {
+                        ViimLinkRow(icon: "list.bullet", title: "Mes trajets", detail: tripManager.recentTrips.isEmpty ? nil : "\(tripManager.recentTrips.count)")
                     }
-                    if tripManager.recentTrips.isEmpty {
-                        ViimCard {
-                            Text("Vos trajets apparaîtront ici dès le premier déplacement confirmé.")
-                                .font(.footnote)
-                                .foregroundStyle(ViimColors.slateMuted)
-                        }
-                    } else {
-                        RecentTripsCarousel(
-                            trips: Array(tripManager.recentTrips.prefix(6)),
-                            fuelSettings: onboardingStore.fuelSettings
-                        )
-                        .staggeredAppear(hasAppeared, index: 5)
-                    }
+                    .buttonStyle(PressableButtonStyle())
 
-                    // 5. Vos chiffres
-                    SectionHeaderRow(title: "Vos chiffres · 30 derniers jours", icon: "chart.bar.fill")
+                    // 5. Autres repères et budget
+                    SectionHeaderRow(title: "Autres repères", icon: "chart.bar.fill")
                     DrivingStatsGrid(summary: summary)
                         .staggeredAppear(hasAppeared, index: 6)
 
-                    // 6. Carburant & Budget
                     FuelBudgetCard(
                         summary: summary,
                         fuelSettings: onboardingStore.fuelSettings
@@ -152,21 +128,13 @@ struct ConduiteView: View {
                     NavigationLink {
                         CalculationMethodView()
                     } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "function")
-                            Text("Méthode de calcul")
-                        }
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 46)
-                        .background(ViimColors.indigoPagne)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        ViimLinkRow(icon: "function", title: "Méthode de calcul")
                     }
                     .buttonStyle(PressableButtonStyle())
                 }
                 .padding(.horizontal, 14)
-                .padding(.vertical, 12)
+                .padding(.top, 12)
+                .padding(.bottom, 32)
             }
             .background(ViimColors.sandBackground.ignoresSafeArea())
             .navigationTitle("driving.title")
@@ -204,72 +172,66 @@ private struct SectionHeaderRow: View {
     }
 }
 
-private struct DrivingSunHeroCard: View {
+/// Synthèse des 30 derniers jours : trois chiffres sûrs, sans note globale.
+private struct DrivingSummaryHero: View {
     let summary: DrivingSummary
     let vehicleType: VehicleType
-    let globalScore: Int?
-    let scoreDelta: Int?
-    let animate: Bool
 
-    private var statusInfo: (label: String, color: Color) {
-        guard let globalScore else {
-            return ("En attente", ViimColors.slateMuted)
+    private var sentence: String {
+        guard summary.tripsCount > 0 else {
+            return "Vos chiffres apparaîtront après votre premier trajet confirmé."
         }
-        if globalScore >= 80 { return ("Bonne conduite", ViimColors.vertNere) }
-        if globalScore >= 60 { return ("À travailler", ViimColors.warningText) }
-        return ("Attention", ViimColors.dangerRed)
-    }
-
-    private var subtitleText: String {
-        guard globalScore != nil else {
-            return "Effectuez vos premiers trajets pour voir votre note"
-        }
-        if summary.scoreEligibleTripCount < summary.includedTripCount {
-            return "Calculée sur \(summary.scoreEligibleTripCount) trajets sur \(summary.includedTripCount)"
-        }
-        return "Basée sur \(summary.scoreEligibleTripCount) trajet\(summary.scoreEligibleTripCount > 1 ? "s" : "") au volant"
+        return "Trajets \(vehicleType.driverRoleLabel.lowercased()) uniquement : les trajets passager sont exclus."
     }
 
     var body: some View {
-        ZStack(alignment: .leading) {
-            LinearGradient(
-                colors: [ViimColors.indigoPagne, Color(hex: 0x202868)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-
-            SunriseHorizon(vehicleType: vehicleType, animate: animate)
-
-            HStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Votre note")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.white.opacity(0.88))
-
-                    Text(subtitleText)
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(.white.opacity(0.82))
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    if let scoreDelta {
-                        TrendChip(delta: scoreDelta, label: "vs sem. dernière")
-                            .padding(.top, 2)
-                    }
-                }
-
-                Spacer(minLength: 8)
-
-                SunScoreGauge(
-                    score: globalScore,
-                    statusLabel: statusInfo.label,
-                    accentColor: statusInfo.color,
-                    animate: animate
-                )
+        VStack(alignment: .leading, spacing: 14) {
+            Text("30 DERNIERS JOURS")
+                .font(.caption.weight(.bold))
+                .tracking(0.8)
+                .foregroundStyle(.white.opacity(0.7))
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                heroValue("\(summary.tripsCount)", summary.tripsCount > 1 ? "trajets" : "trajet")
+                heroValue(DrivingValueFormatter.distanceText(kilometers: summary.totalKm), "parcourus")
+                heroValue(DrivingValueFormatter.durationText(seconds: summary.totalDurationSec), vehicleType == .voiture ? "au volant" : "au guidon")
             }
-            .padding(16)
+            ViimRoadLine()
+                .stroke(ViimColors.soleilFaso.opacity(0.85), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [2, 7]))
+                .frame(height: 3)
+            Text(sentence)
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.white.opacity(0.85))
         }
-        .frame(minHeight: 146)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            LinearGradient(colors: [ViimColors.indigoPagne, Color(hex: 0x202868)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func heroValue(_ value: String, _ label: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value)
+                .font(.system(size: 24, weight: .heavy, design: .rounded).monospacedDigit())
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(label)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.7))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct ViimRoadLine: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX, y: rect.midY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        return p
     }
 }
 
@@ -302,7 +264,7 @@ private struct RecentTripRoleCard: View {
 
                 HStack(spacing: 6) {
                     roleButton(
-                        title: "Au volant",
+                        title: trip.vehicleType.driverRoleLabel,
                         icon: trip.vehicleType.symbolName,
                         isSelected: !selectedIsPassenger
                     ) {
@@ -399,13 +361,10 @@ private struct DrivingStatsGrid: View {
     }
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-            StatTile(value: "\(summary.tripsCount)", label: "Trajets enregistrés", valueColor: ViimColors.indigoPagne)
-            StatTile(value: DrivingValueFormatter.distanceText(kilometers: summary.totalKm), label: "Distance totale")
-            StatTile(value: DrivingValueFormatter.durationText(seconds: summary.totalDurationSec), label: "Temps au volant")
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
             StatTile(value: avgSpeedText, label: "Vitesse moyenne")
             StatTile(value: avgDistanceText, label: "Distance par trajet")
-            StatTile(value: nightText, label: "De nuit (19 h – 6 h)")
+            StatTile(value: nightText, label: "De nuit")
         }
     }
 }
@@ -452,11 +411,15 @@ private struct FuelBudgetCard: View {
         return "\(sourceText) · \(locality) · \(dateText)"
     }
 
+    private var hasCost: Bool {
+        DrivingInsights.averageCostPerTripMinorUnits(summary: summary) != nil && summary.fuelCurrency != nil
+    }
+
     var body: some View {
         ViimCard {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Label("Carburant & Budget", systemImage: "fuelpump.fill")
+                    Label("Budget carburant", systemImage: "fuelpump.fill")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(ViimColors.inkNight)
                     Spacer()
@@ -469,34 +432,35 @@ private struct FuelBudgetCard: View {
                     }
                 }
 
-                Text(litersPer100KmText)
-                    .font(.system(size: 24, weight: .heavy, design: .rounded).monospacedDigit())
-                    .foregroundStyle(ViimColors.vertNere)
-                    .contentTransition(.numericText())
-
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(costPerTripText)
-                            .font(.footnote.weight(.bold))
-                            .foregroundStyle(ViimColors.inkNight)
-                        Text("Coût moyen par trajet")
-                            .font(.caption)
-                            .foregroundStyle(ViimColors.slateMuted)
+                if hasCost {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(costPerTripText)
+                                .font(.system(size: 20, weight: .heavy, design: .rounded).monospacedDigit())
+                                .foregroundStyle(ViimColors.inkNight)
+                            Text("Coût moyen par trajet")
+                                .font(.caption)
+                                .foregroundStyle(ViimColors.slateMuted)
+                        }
+                        Spacer(minLength: 8)
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(costPer100KmText)
+                                .font(.footnote.weight(.bold))
+                                .foregroundStyle(ViimColors.inkNight)
+                            Text("Aux 100 km")
+                                .font(.caption)
+                                .foregroundStyle(ViimColors.slateMuted)
+                        }
                     }
-                    Spacer(minLength: 8)
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(costPer100KmText)
-                            .font(.footnote.weight(.bold))
-                            .foregroundStyle(ViimColors.inkNight)
-                        Text("Aux 100 km")
-                            .font(.caption)
-                            .foregroundStyle(ViimColors.slateMuted)
-                    }
+                    Text(sourceFooterText)
+                        .font(.caption)
+                        .foregroundStyle(ViimColors.slateMuted)
+                } else {
+                    Text("Renseignez le prix du litre pour estimer ce que vos trajets vous coûtent.")
+                        .font(.footnote)
+                        .foregroundStyle(ViimColors.slateMuted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-
-                Text(sourceFooterText)
-                    .font(.footnote)
-                    .foregroundStyle(ViimColors.slateMuted)
             }
         }
     }

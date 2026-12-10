@@ -171,7 +171,12 @@ struct AssistanceView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 12) {
-                    AssistanceHero()
+                    // Un seul titre (celui de la barre) : plus de bandeau qui le répète.
+                    Text("Vos actions rapides en cas d'incident.")
+                        .font(.subheadline)
+                        .foregroundStyle(ViimColors.slateMuted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 2)
 
                     SectionHeader(titleKey: "assistance.emergency.section")
 
@@ -248,8 +253,22 @@ struct AssistanceView: View {
                                     .frame(height: 40)
                             }
                             .buttonStyle(.borderedProminent)
-                            .tint(ViimColors.red)
+                            .tint(ViimColors.indigoPagne)
                             .disabled(!canUseManualAlerts || isSendingTest)
+                        }
+                    }
+
+                    // Contrat produit : la détection automatique reste indisponible et le dit.
+                    ViimCard {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label("assistance.collisionCalibration.title", systemImage: "car.side.rear.and.collision.and.car.side.front")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(ViimColors.text)
+                            ViimChip(titleKey: automaticCollisionStatusKey, style: automaticCollisionStatusStyle)
+                            Text("assistance.collisionCalibration.detail")
+                                .font(.caption)
+                                .foregroundStyle(ViimColors.muted)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
 
@@ -920,27 +939,34 @@ private struct EmergencyButton: View {
                 openURL(url)
             }
         } label: {
-            VStack(spacing: 4) {
+            // Style sobre et uniforme : carte blanche, pastille de couleur,
+            // numéro bien lisible. La couleur identifie, elle ne crie pas.
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Image(systemName: "phone.fill")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 24, height: 24)
+                        .background(tint, in: Circle())
+                    Spacer(minLength: 0)
+                    Text(phoneNumber ?? "—")
+                        .font(.system(size: 20, weight: .heavy, design: .rounded).monospacedDigit())
+                        .foregroundStyle(ViimColors.inkNight)
+                }
                 Text(titleKey)
-                    .font(.system(size: 13, weight: .heavy))
-                    .foregroundStyle(.white)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(ViimColors.inkNight)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                Text(phoneNumber.map {
-                    String.localizedStringWithFormat(
-                        String(localized: "assistance.emergency.call"),
-                        $0
-                    )
-                } ?? String(localized: "assistance.emergency.unavailable"))
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.82))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                    .minimumScaleFactor(0.7)
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: 64)
-            .background(tint)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(12)
+            .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+            .background(ViimColors.cardWarm, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(tint.opacity(0.35), lineWidth: 1))
+            .accessibilityLabel(Text(titleKey))
+            .accessibilityValue(phoneNumber.map {
+                String.localizedStringWithFormat(String(localized: "assistance.emergency.call"), $0)
+            } ?? String(localized: "assistance.emergency.unavailable"))
         }
         .buttonStyle(.plain)
         .disabled(phoneNumber == nil)

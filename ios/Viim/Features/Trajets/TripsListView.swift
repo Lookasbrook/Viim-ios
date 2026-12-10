@@ -82,7 +82,7 @@ struct TripsListView: View {
             }
             .padding(14)
         }
-        .background(ViimColors.sandBackground.ignoresSafeArea())
+        .viimPushedScreen()
         .navigationTitle("Mes trajets")
         .navigationBarTitleDisplayMode(.inline)
         .animation(.easeInOut(duration: ViimMotion.microDuration), value: filter)
@@ -220,7 +220,7 @@ struct RecentTripsCarousel: View {
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(ViimColors.slateMuted)
                                 Spacer()
-                                Text(trip.role == .conducteur ? "Au volant" : "Passager")
+                                Text(trip.role == .conducteur ? trip.vehicleType.driverRoleLabel : "Passager")
                                     .font(.caption2.weight(.bold))
                                     .foregroundStyle(trip.role == .conducteur ? ViimColors.vertNere : ViimColors.slateMuted)
                             }
@@ -357,7 +357,7 @@ struct MissingTripHelpView: View {
             }
             .padding(14)
         }
-        .background(ViimColors.sandBackground.ignoresSafeArea())
+        .viimPushedScreen()
         .navigationTitle("Un trajet manque ?")
         .navigationBarTitleDisplayMode(.inline)
     }

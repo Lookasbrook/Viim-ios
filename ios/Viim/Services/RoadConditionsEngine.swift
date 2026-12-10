@@ -459,8 +459,16 @@ final class RoadConditionsEngine: ObservableObject {
             } else {
                 key = "BF_DRY"
             }
-        case .canada, .outsideKnownRegions, .unknown:
+        case .canada:
             key = [11, 12, 1, 2, 3, 4].contains(month) ? "CA_WINTER" : "CA_CLEAR"
+        case .outsideKnownRegions, .unknown:
+            // Région inconnue : aucune saison ni météo supposée (jamais l'hiver
+            // canadien par défaut pour un conducteur au Burkina).
+            return RoadConditionCopyBlock(
+                titleFr: "Météo indisponible",
+                motoAdviceFr: "Viim n'a pas encore votre position : les conditions locales s'afficheront dès qu'elle sera connue. Adaptez votre allure à ce que vous voyez.",
+                carAdviceFr: "Viim n'a pas encore votre position : les conditions locales s'afficheront dès qu'elle sera connue. Adaptez votre allure à ce que vous voyez."
+            )
         }
         return pack.offlineSeasonalFallbacks[key] ?? pack.clearConditions
     }
