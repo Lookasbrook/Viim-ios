@@ -17,14 +17,13 @@ struct AccueilView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
+                HomeHero(
+                    firstName: onboardingStore.profile?.firstName,
+                    vehicleType: onboardingStore.profile?.vehicleType,
+                    statusKey: heroPillKey,
+                    isTrackingActive: locationService.tripPhase == .active
+                )
                 VStack(spacing: 12) {
-                    HomeHero(
-                        firstName: onboardingStore.profile?.firstName,
-                        vehicleType: onboardingStore.profile?.vehicleType,
-                        statusKey: heroPillKey,
-                        isTrackingActive: locationService.tripPhase == .active
-                    )
-                    .staggeredAppear(hasAppeared, index: 0)
 
                     if let hazardBanner = roadConditionsEngine.activeHazardBanner {
                         WeatherHazardBanner(
@@ -149,19 +148,10 @@ struct AccueilView: View {
                 .animation(.spring(response: 0.45, dampingFraction: 0.85), value: vehicleModeDetector.mismatchAlert)
                 .animation(.spring(response: 0.45, dampingFraction: 0.85), value: roadConditionsEngine.activeHazardBanner)
             }
+            .ignoresSafeArea(edges: .top)
             .background(ViimColors.background.ignoresSafeArea())
             .navigationTitle("home.title")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    NavigationLink {
-                        ProfilView()
-                    } label: {
-                        Image(systemName: "person.crop.circle")
-                    }
-                    .accessibilityLabel(Text("profile.open"))
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
         }
         .onAppear {
             guard !hasAppeared else { return }
@@ -445,80 +435,293 @@ enum HomeStatusPresenter {
     }
 }
 
+/// En-tête « Horizon » : un ciel qui suit l'heure réelle (aube, jour, crépuscule, nuit)
+/// se courbe en horizon et se fond dans le fond sable. Aucune donnée inventée :
+/// seules l'heure, la date, le prénom et l'état réel de détection sont affichés.
 private struct HomeHero: View {
     let firstName: String?
     var vehicleType: VehicleType? = nil
     var statusKey: LocalizedStringKey = "home.monitoring.status.passiveWakeup"
     var isTrackingActive = false
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var drift = false
+    @State private var risen = false
+
+    private let curveDepth: CGFloat = 44
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(greetingKey)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(ViimColors.slateMuted)
+        let period = SkyPeriod.current()
+        ZStack(alignment: .topLeading) {
+            HorizonSky(period: period, drift: drift)
+                .clipShape(HorizonShape(depth: curveDepth))
+                .overlay(HorizonRim(depth: curveDepth, glow: period.glow, risen: risen))
 
-            Text(displayName)
-                .font(.largeTitle.weight(.bold))
-                .foregroundStyle(ViimColors.inkNight)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .center) {
+                    HStack(spacing: 0) {
+                        Text(verbatim: "Viim")
+                        Text(verbatim: ".").foregroundStyle(ViimColors.laterite)
+                    }
+                    .font(.system(size: 19, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.white)
 
-            Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-                .font(.subheadline)
-                .foregroundStyle(ViimColors.slateMuted)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 4)
+                    Spacer()
 
-            statusPill
-                .padding(.top, 14)
+                    NavigationLink {
+                        ProfilView()
+                    } label: {
+                        Image(systemName: "person.fill")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 40, height: 40)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .overlay(Circle().strokeBorder(.white.opacity(0.22), lineWidth: 0.6))
+                            .environment(\.colorScheme, .dark)
+                    }
+                    .accessibilityLabel(Text("profile.open"))
+                }
+
+                Spacer(minLength: 18)
+
+                Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)).uppercased())
+                    .font(.caption.weight(.semibold))
+                    .tracking(1.6)
+                    .foregroundStyle(.white.opacity(0.66))
+
+                Text(greetingKey)
+                    .font(.system(.title2, design: .rounded).weight(.regular))
+                    .foregroundStyle(.white.opacity(0.88))
+                    .padding(.top, 6)
+
+                Text(displayName)
+                    .font(.system(size: 46, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+
+                statusCapsule
+                    .padding(.top, 12)
+            }
+            .padding(.horizontal, 22)
+            .padding(.top, 62)
+            .padding(.bottom, curveDepth + 26)
+            .opacity(risen ? 1 : 0)
+            .offset(y: risen ? 0 : 10)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 2)
-        .padding(.top, 8)
-        .padding(.bottom, 6)
-        .accessibilityElement(children: .combine)
+        .frame(height: 360)
+        .accessibilityElement(children: .contain)
+        .onAppear {
+            withAnimation(.easeOut(duration: 0.9)) { risen = true }
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 9).repeatForever(autoreverses: true)) { drift = true }
+        }
     }
 
-    private var statusPill: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            if isTrackingActive {
-                Image(systemName: "location.fill")
-                    .font(.caption.weight(.semibold))
-                    .accessibilityHidden(true)
-            } else if let vehicleType {
+    private var statusCapsule: some View {
+        HStack(spacing: 7) {
+            Circle()
+                .fill(isTrackingActive ? Color(hex: 0x4ADE9A) : ViimColors.soleilFaso)
+                .frame(width: 7, height: 7)
+                .shadow(color: (isTrackingActive ? Color(hex: 0x4ADE9A) : ViimColors.soleilFaso).opacity(0.9), radius: 4)
+            if let vehicleType {
                 Image(systemName: vehicleType.symbolName)
-                    .font(.caption.weight(.semibold))
+                    .font(.footnote.weight(.semibold))
                     .accessibilityHidden(true)
             }
-
             Text(statusKey)
-                .font(.subheadline.weight(.semibold))
+                .font(.footnote.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .foregroundStyle(ViimColors.indigoPagne)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(
-            ViimColors.indigoPagne.opacity(0.08),
-            in: Capsule()
-        )
-        .fixedSize(horizontal: false, vertical: true)
+        .foregroundStyle(.white)
+        .padding(.horizontal, 13)
+        .padding(.vertical, 8)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 0.6))
+        .environment(\.colorScheme, .dark)
     }
 
     private var greetingKey: LocalizedStringKey {
         let hour = Calendar.current.component(.hour, from: Date())
-        return (5..<18).contains(hour)
-            ? "home.greeting.morning"
-            : "home.greeting.evening"
+        return (5..<18).contains(hour) ? "home.greeting.morning" : "home.greeting.evening"
     }
 
     private var displayName: String {
-        let trimmed = firstName?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let trimmed = firstName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? String(localized: "home.greeting.defaultName") : trimmed
+    }
+}
 
-        return trimmed.isEmpty
-            ? String(localized: "home.greeting.defaultName")
-            : trimmed
+/// Moment de la journée, déduit de l'heure locale uniquement.
+enum SkyPeriod: Equatable {
+    case dawn, day, dusk, night
+
+    static func current(_ date: Date = .now, calendar: Calendar = .current) -> SkyPeriod {
+        #if DEBUG
+        switch UserDefaults.standard.string(forKey: "viimSkyPeriod") {
+        case "dawn": return .dawn
+        case "day": return .day
+        case "dusk": return .dusk
+        case "night": return .night
+        default: break
+        }
+        #endif
+        switch calendar.component(.hour, from: date) {
+        case 5..<8: return .dawn
+        case 8..<17: return .day
+        case 17..<20: return .dusk
+        default: return .night
+        }
+    }
+
+    /// Trois bandes du haut vers l'horizon.
+    var bands: [Color] {
+        switch self {
+        case .dawn: return [Color(hex: 0x1B2256), Color(hex: 0x6A4A8E), Color(hex: 0xF29267)]
+        case .day: return [Color(hex: 0x23408F), Color(hex: 0x3F6FC4), Color(hex: 0xF3C07A)]
+        case .dusk: return [Color(hex: 0x161C4A), Color(hex: 0x6E3468), Color(hex: 0xE8743B)]
+        case .night: return [Color(hex: 0x070B1E), Color(hex: 0x141A45), Color(hex: 0x2E2A68)]
+        }
+    }
+
+    var glow: Color {
+        switch self {
+        case .night: return Color(hex: 0x8C9BFF)
+        case .dusk: return ViimColors.laterite
+        default: return ViimColors.soleilFaso
+        }
+    }
+
+    var hasStars: Bool { self == .night || self == .dusk }
+}
+
+private struct HorizonSky: View {
+    let period: SkyPeriod
+    let drift: Bool
+
+    var body: some View {
+        let b = period.bands
+        ZStack {
+            if #available(iOS 18.0, *) {
+                MeshGradient(
+                    width: 3, height: 3,
+                    points: [
+                        [0, 0], [0.5, 0], [1, 0],
+                        [0, drift ? 0.42 : 0.55], [drift ? 0.62 : 0.38, drift ? 0.5 : 0.58], [1, drift ? 0.6 : 0.45],
+                        [0, 1], [0.5, 1], [1, 1]
+                    ],
+                    colors: [
+                        b[0], b[0], b[1],
+                        b[1], b[1].mix(b[0], 0.3), b[1],
+                        b[2], b[2].mix(b[1], 0.35), b[2]
+                    ]
+                )
+            } else {
+                LinearGradient(colors: b, startPoint: drift ? .topLeading : .top, endPoint: .bottom)
+            }
+
+            // Lueur qui monte de l'horizon (soleil ou lune selon l'heure).
+            RadialGradient(colors: [period.glow.opacity(0.55), .clear], center: .bottom, startRadius: 4, endRadius: 230)
+                .scaleEffect(x: 1.5, y: 1, anchor: .bottom)
+                .offset(x: drift ? 18 : -18)
+                .blendMode(.screen)
+
+            if period.hasStars {
+                StarField(opacity: period == .night ? 0.9 : 0.4)
+            }
+
+            // Grain fin pour un rendu « matière » plutôt que dégradé plat.
+            Rectangle().fill(.white.opacity(0.025)).blendMode(.overlay)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+private struct StarField: View {
+    let opacity: Double
+    private static let stars: [(CGFloat, CGFloat, CGFloat)] = {
+        var g = SeededGenerator(seed: 7)
+        return (0..<34).map { _ in
+            (CGFloat.random(in: 0...1, using: &g), CGFloat.random(in: 0...0.62, using: &g), CGFloat.random(in: 0.8...2.0, using: &g))
+        }
+    }()
+
+    var body: some View {
+        Canvas { ctx, size in
+            for (x, y, r) in Self.stars {
+                let rect = CGRect(x: x * size.width, y: y * size.height, width: r, height: r)
+                ctx.fill(Path(ellipseIn: rect), with: .color(.white.opacity(Double(r) / 2.0 * opacity)))
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+private struct SeededGenerator: RandomNumberGenerator {
+    var state: UInt64
+    init(seed: UInt64) { state = seed }
+    mutating func next() -> UInt64 {
+        state &+= 0x9E3779B97F4A7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+        z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+        return z ^ (z >> 31)
+    }
+}
+
+/// Ciel coupé par une courbe d'horizon : plus haute au centre, comme la Terre vue de haut.
+private struct HorizonShape: Shape {
+    let depth: CGFloat
+    func path(in rect: CGRect) -> Path {
+        Path { p in
+            p.move(to: .zero)
+            p.addLine(to: CGPoint(x: rect.maxX, y: 0))
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+            p.addQuadCurve(to: CGPoint(x: 0, y: rect.maxY), control: CGPoint(x: rect.midX, y: rect.maxY - depth * 2))
+            p.closeSubpath()
+        }
+    }
+}
+
+private struct HorizonArc: Shape {
+    let depth: CGFloat
+    func path(in rect: CGRect) -> Path {
+        Path { p in
+            p.move(to: CGPoint(x: 0, y: rect.maxY))
+            p.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.maxY), control: CGPoint(x: rect.midX, y: rect.maxY - depth * 2))
+        }
+    }
+}
+
+/// Liseré lumineux le long de l'horizon, plus intense au centre.
+private struct HorizonRim: View {
+    let depth: CGFloat
+    let glow: Color
+    let risen: Bool
+
+    var body: some View {
+        let fade = LinearGradient(
+            stops: [.init(color: .clear, location: 0), .init(color: glow, location: 0.5), .init(color: .clear, location: 1)],
+            startPoint: .leading, endPoint: .trailing
+        )
+        ZStack {
+            HorizonArc(depth: depth).stroke(fade, lineWidth: 10).blur(radius: 9).opacity(0.7)
+            HorizonArc(depth: depth).stroke(fade, lineWidth: 1.6)
+        }
+        .opacity(risen ? 1 : 0)
+        .accessibilityHidden(true)
+    }
+}
+
+private extension Color {
+    func mix(_ other: Color, _ amount: Double) -> Color {
+        let a = UIColor(self), b = UIColor(other)
+        var (r1, g1, b1, a1): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        var (r2, g2, b2, a2): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        a.getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
+        b.getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
+        let t = CGFloat(amount)
+        return Color(red: r1 + (r2 - r1) * t, green: g1 + (g2 - g1) * t, blue: b1 + (b2 - b1) * t)
     }
 }
 

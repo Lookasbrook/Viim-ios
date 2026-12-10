@@ -723,6 +723,7 @@ extension View {
     func viimPushedScreen() -> some View {
         self
             .background(ViimColors.sandBackground.ignoresSafeArea())
+            .toolbar(.visible, for: .navigationBar)
             .toolbarBackground(ViimColors.sandBackground, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbar(.hidden, for: .tabBar)
