@@ -1292,7 +1292,7 @@ final class LocationServiceTests: XCTestCase {
         XCTAssertFalse(service.isMonitoring)
     }
 
-    func testAlwaysVerificationWithoutTripClosesWhenAppGoesToBackground() {
+    func testAlwaysVerificationWithoutTripSurvivesBackgroundUntilDeadline() {
         let manager = LocationManagerSpy(authorizationStatus: .authorizedAlways)
         let suiteName = "LocationServiceTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
@@ -1310,47 +1310,58 @@ final class LocationServiceTests: XCTestCase {
         service.startMonitoring()
         XCTAssertTrue(service.isMonitoring)
 
+        XCTAssertNotNil(defaults.object(forKey: "viim.location.verificationStartedAt"), "debut persiste pour la relance")
+
         service.handleScenePhaseChanged(isBackground: true)
-        XCTAssertFalse(service.isMonitoring)
-        XCTAssertTrue(manager.actions.contains(.stopStandard))
+        XCTAssertTrue(service.isMonitoring, "un depart peut encore se confirmer avant le premier point")
+        XCTAssertFalse(manager.actions.contains(.stopStandard))
+
+        service.stopMonitoring()
+        XCTAssertNil(defaults.object(forKey: "viim.location.verificationStartedAt"))
         XCTAssertTrue(service.isPassiveWakeupMonitoring, "les reveils passifs restent armes")
     }
 
-    func testVerificationEndsAfterWindowWithoutTripOrMovement() {
+    func testDepartureAnchorMustBeRecentAndPrecise() {
+        let now = Date(timeIntervalSince1970: 1_783_000_000)
+        func fix(accuracy: Double, age: TimeInterval) -> CLLocation {
+            CLLocation(coordinate: CLLocationCoordinate2D(latitude: 12.37, longitude: -1.52), altitude: 0,
+                       horizontalAccuracy: accuracy, verticalAccuracy: 5, timestamp: now.addingTimeInterval(-age))
+        }
+        XCTAssertTrue(LocationService.isUsableDepartureAnchor(fix(accuracy: 20, age: 30), now: now))
+        XCTAssertFalse(LocationService.isUsableDepartureAnchor(fix(accuracy: 20, age: 600), now: now), "position ancienne")
+        XCTAssertFalse(LocationService.isUsableDepartureAnchor(fix(accuracy: 500, age: 10), now: now), "position imprecise")
+    }
+
+    func testInterruptedVerificationIsClearedAtNextLaunch() {
+        let suiteName = "LocationServiceTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.set(Date().addingTimeInterval(-300).timeIntervalSince1970, forKey: "viim.location.verificationStartedAt")
+
+        _ = LocationService(manager: LocationManagerSpy(authorizationStatus: .authorizedAlways), userDefaults: defaults, alwaysServiceSessionFactory: { NSObject() })
+        XCTAssertNil(defaults.object(forKey: "viim.location.verificationStartedAt"))
+    }
+
+    func testVerificationEndsAtWindowForIdleAndUnconfirmedCandidate() {
         let start = Date(timeIntervalSince1970: 1_783_000_000)
 
         XCTAssertFalse(LocationService.shouldEndVerification(
-            tripPhase: .idle, hasActiveTrip: false, monitoringStartedAt: start,
-            lastMovementEvidenceAt: nil, now: start.addingTimeInterval(60)
+            tripPhase: .idle, hasActiveTrip: false, monitoringStartedAt: start, now: start.addingTimeInterval(60)
         ))
         XCTAssertTrue(LocationService.shouldEndVerification(
-            tripPhase: .idle, hasActiveTrip: false, monitoringStartedAt: start,
-            lastMovementEvidenceAt: nil, now: start.addingTimeInterval(121)
+            tripPhase: .idle, hasActiveTrip: false, monitoringStartedAt: start, now: start.addingTimeInterval(121)
+        ))
+        XCTAssertTrue(LocationService.shouldEndVerification(
+            tripPhase: .starting, hasActiveTrip: false, monitoringStartedAt: start, now: start.addingTimeInterval(121)
+        ), "un candidat non confirme a 120 s est abandonne")
+        XCTAssertFalse(LocationService.shouldEndVerification(
+            tripPhase: .starting, hasActiveTrip: false, monitoringStartedAt: start, now: start.addingTimeInterval(90)
         ))
         XCTAssertFalse(LocationService.shouldEndVerification(
-            tripPhase: .idle, hasActiveTrip: false, monitoringStartedAt: start,
-            lastMovementEvidenceAt: start.addingTimeInterval(100), now: start.addingTimeInterval(130)
-        ), "un deplacement GPS recent prolonge la verification")
+            tripPhase: .active, hasActiveTrip: true, monitoringStartedAt: start, now: start.addingTimeInterval(600)
+        ))
         XCTAssertFalse(LocationService.shouldEndVerification(
-            tripPhase: .starting, hasActiveTrip: false, monitoringStartedAt: start,
-            lastMovementEvidenceAt: nil, now: start.addingTimeInterval(600)
-        ), "un candidat de depart suit ses propres regles")
-        XCTAssertFalse(LocationService.shouldEndVerification(
-            tripPhase: .active, hasActiveTrip: true, monitoringStartedAt: start,
-            lastMovementEvidenceAt: nil, now: start.addingTimeInterval(600)
-        ))
-    }
-
-    func testBackgroundKeepsVerificationWithRecentGpsMovement() {
-        let now = Date(timeIntervalSince1970: 1_783_000_000)
-        XCTAssertFalse(LocationService.shouldCloseVerificationOnBackground(
-            tripPhase: .idle, hasActiveTrip: false, lastMovementEvidenceAt: now.addingTimeInterval(-30), now: now
-        ))
-        XCTAssertTrue(LocationService.shouldCloseVerificationOnBackground(
-            tripPhase: .idle, hasActiveTrip: false, lastMovementEvidenceAt: nil, now: now
-        ))
-        XCTAssertFalse(LocationService.shouldCloseVerificationOnBackground(
-            tripPhase: .starting, hasActiveTrip: false, lastMovementEvidenceAt: nil, now: now
+            tripPhase: .idle, hasActiveTrip: false, monitoringStartedAt: nil, now: start.addingTimeInterval(600)
         ))
     }
 

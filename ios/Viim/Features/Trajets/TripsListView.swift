@@ -255,7 +255,6 @@ struct MissingTripHelpView: View {
     }
 
     private var checks: [Check] {
-        let readiness = locationService.collectionReadiness
         return [
             Check(
                 id: "always",
@@ -271,13 +270,13 @@ struct MissingTripHelpView: View {
             ),
             Check(
                 id: "precise",
-                ok: readiness != .preciseLocationDisabled,
+                ok: locationService.isPreciseLocationAuthorized,
                 title: "Position exacte",
                 fix: "Réglages → Viim → Position → Position exacte."
             ),
             Check(
                 id: "refresh",
-                ok: readiness != .backgroundRefreshDisabled && readiness != .backgroundRefreshRestricted,
+                ok: UIApplication.shared.backgroundRefreshStatus == .available,
                 title: "Actualisation en arrière-plan",
                 fix: "Réglages → Général → Actualisation en arrière-plan → Viim."
             ),

@@ -73,14 +73,38 @@ enum DrivingIndicators {
     }
 
     /// Moyenne pondérée par la distance, ou nil sous les seuils minimaux.
-    static func weightedAverage(_ indicator: DrivingIndicator, trips: [TripRecord]) -> Double? {
+    static func weightedAverage(_ indicator: DrivingIndicator, trips: [TripRecord], requireMinimum: Bool = true) -> Double? {
         let valued = trips.compactMap { trip -> (Double, Double)? in
             guard let value = value(indicator, for: trip), trip.distanceKm > 0 else { return nil }
             return (value, trip.distanceKm)
         }
         let km = valued.reduce(0) { $0 + $1.1 }
-        guard valued.count >= minimumTrips, km >= minimumKm else { return nil }
+        guard !valued.isEmpty, km > 0 else { return nil }
+        if requireMinimum, valued.count < minimumTrips || km < minimumKm { return nil }
         return valued.reduce(0) { $0 + $1.0 * $1.1 } / km
+    }
+
+    /// Valeur affichée des 30 derniers jours : mêmes trajets éligibles, même
+    /// véhicule, même version de formule et même pondération que la
+    /// comparaison, sans seuil minimal (la comparaison garde le sien).
+    static func currentValue(
+        _ indicator: DrivingIndicator,
+        trips: [TripRecord],
+        vehicleType: VehicleType,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> Double? {
+        guard let startA = calendar.date(byAdding: .day, value: -windowDays, to: now) else { return nil }
+        let windowA = eligibleTrips(trips, vehicleType: vehicleType).filter { $0.endDate >= startA && $0.endDate < now }
+        guard let latestVersion = windowA
+            .filter({ value(indicator, for: $0) != nil })
+            .max(by: { $0.endDate < $1.endDate })
+            .map({ formulaVersion(indicator, for: $0) }) else { return nil }
+        return weightedAverage(
+            indicator,
+            trips: windowA.filter { formulaVersion(indicator, for: $0) == latestVersion },
+            requireMinimum: false
+        )
     }
 
     /// Fenêtre A = [J-30, J[ ; fenêtre B = [J-60, J-30[ ; même version de formule

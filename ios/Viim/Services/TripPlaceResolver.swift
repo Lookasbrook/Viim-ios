@@ -22,6 +22,10 @@ final class TripPlaceResolver: ObservableObject {
     private var queue: [TripRecord] = []
     private var inFlight: Set<UUID> = []
     private var isRunning = false
+    /// Dernier essai par trajet : une extrémité en échec est retentée, mais
+    /// pas plus d'une fois toutes les 10 minutes (limite du géocodeur).
+    private var lastAttempt: [UUID: Date] = [:]
+    private let retryInterval: TimeInterval = 600
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -34,10 +38,14 @@ final class TripPlaceResolver: ObservableObject {
     }
 
     func request(_ trip: TripRecord) {
-        guard places[trip.id] == nil, !inFlight.contains(trip.id), trip.isTrustedForDisplay else { return }
+        let known = places[trip.id]
+        guard known?.start == nil || known?.end == nil,
+              !inFlight.contains(trip.id), trip.isTrustedForDisplay else { return }
+        if let last = lastAttempt[trip.id], Date().timeIntervalSince(last) < retryInterval { return }
         let points = TripMetricsCalculator.validRoutePoints(from: trip.routePoints)
         guard points.count >= 2 else { return }
         inFlight.insert(trip.id)
+        lastAttempt[trip.id] = Date()
         queue.append(trip)
         runIfNeeded()
     }
@@ -49,12 +57,16 @@ final class TripPlaceResolver: ObservableObject {
         Task { [weak self] in
             guard let self else { return }
             let points = TripMetricsCalculator.validRoutePoints(from: trip.routePoints)
-            let start = await self.name(for: points.first)
-            let end = await self.name(for: points.last)
+            let known = self.places[trip.id]
+            // Chaque extrémité est résolue séparément : seule celle qui manque est redemandée.
+            var start = known?.start
+            if start == nil { start = await self.name(for: points.first) }
+            var end = known?.end
+            if end == nil { end = await self.name(for: points.last) }
             self.inFlight.remove(trip.id)
-            // Un échec réseau n'est pas mémorisé : nouvel essai à la prochaine ouverture.
-            if start != nil || end != nil {
-                self.places[trip.id] = Places(start: start, end: end)
+            let resolved = Places(start: start, end: end)
+            if (start != nil || end != nil), resolved != known {
+                self.places[trip.id] = resolved
                 self.persist()
             }
             self.isRunning = false

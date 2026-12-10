@@ -266,7 +266,10 @@ final class LocationService: NSObject, ObservableObject {
         static let passiveWakeupMaximumAge: TimeInterval = 300
         static let idleMonitoringTimeout: TimeInterval = 180
         /// Duree maximale d'une verification GPS ouverte sans trajet confirme.
+        static let verificationStartedAtKey = "viim.location.verificationStartedAt"
         static let verificationWindow: TimeInterval = 120
+        static let departureAnchorMaximumAge: TimeInterval = 120
+        static let departureAnchorMaximumAccuracyMeters: CLLocationAccuracy = 100
         static let publishedSpeedMaximumAge: TimeInterval = 15
         static let hardInactivityGap: TimeInterval = 30 * 60
         // La sortie de zone reveille une app terminee des ~150-200 m, la ou le
@@ -301,6 +304,9 @@ final class LocationService: NSObject, ObservableObject {
     private var monitoringStartedAt: Date?
     private var tripBegunDuringMonitoring = false
     private var idleStopWorkItem: DispatchWorkItem?
+    private var verificationDeadlineWorkItem: DispatchWorkItem?
+    private var pendingContextRequest = false
+    private var pendingDepartureAnchor = false
     private var speedStaleWorkItem: DispatchWorkItem?
     private var lastPublishedSpeedAt: Date?
     private var departureRegion: CLCircularRegion?
@@ -363,6 +369,7 @@ final class LocationService: NSObject, ObservableObject {
             self.trackingMode = storedMode
         }
         super.init()
+        recordInterruptedVerificationIfNeeded()
         manager.delegate = self
         authorizationState = LocationAuthorizationState(status: manager.authorizationStatus)
         configureManager()
@@ -414,21 +421,9 @@ final class LocationService: NSObject, ObservableObject {
             stopMonitoring(keepPassiveWakeups: false)
             return
         }
-        // Au passage en arriere-plan, une verification sans trajet ni
-        // deplacement GPS recent est close : iOS peut suspendre Viim avant la
-        // minuterie, laissant le GPS (et l'indicateur) actifs sans trajet. La
-        // zone de depart et les changements significatifs prennent le relais.
-        if isBackground,
-           isMonitoring,
-           Self.shouldCloseVerificationOnBackground(
-               tripPhase: tripPhase,
-               hasActiveTrip: activeTrip != nil,
-               lastMovementEvidenceAt: lastMovementEvidenceAt,
-               now: Date()
-           ) {
-            ViimDiagnostics.log("location.verification.stop reason=background")
-            stopMonitoring()
-        }
+        // La verification continue en arriere-plan jusqu a son echeance :
+        // couper avant le premier point manquerait les departs. La mise a jour
+        // de position en arriere-plan empeche la suspension pendant ce temps.
     }
 
     /// Une verification (GPS continu sans trajet) est close quand aucun
@@ -439,30 +434,32 @@ final class LocationService: NSObject, ObservableObject {
         tripPhase: TripDetectionPhase,
         hasActiveTrip: Bool,
         monitoringStartedAt: Date?,
-        lastMovementEvidenceAt: Date?,
         now: Date
     ) -> Bool {
-        guard tripPhase == .idle, !hasActiveTrip, let monitoringStartedAt else { return false }
-        guard now.timeIntervalSince(monitoringStartedAt) >= Constants.verificationWindow else { return false }
-        if let lastMovementEvidenceAt,
-           now.timeIntervalSince(lastMovementEvidenceAt) < Constants.verificationWindow {
-            return false
-        }
-        return true
+        guard !hasActiveTrip, tripPhase == .idle || tripPhase == .starting,
+              let monitoringStartedAt else { return false }
+        return now.timeIntervalSince(monitoringStartedAt) >= Constants.verificationWindow
     }
 
-    static func shouldCloseVerificationOnBackground(
-        tripPhase: TripDetectionPhase,
-        hasActiveTrip: Bool,
-        lastMovementEvidenceAt: Date?,
-        now: Date
-    ) -> Bool {
-        guard tripPhase == .idle, !hasActiveTrip else { return false }
-        if let lastMovementEvidenceAt,
-           now.timeIntervalSince(lastMovementEvidenceAt) < Constants.verificationWindow {
-            return false
+    /// Echeance de la verification : evaluee aussi a chaque livraison et a la
+    /// reprise, la minuterie ne faisant que garantir l'arret si rien n'arrive.
+    private func scheduleVerificationDeadline() {
+        verificationDeadlineWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            self?.endVerificationIfExpired(context: "deadline")
         }
-        return true
+        verificationDeadlineWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + Constants.verificationWindow + 1, execute: workItem)
+    }
+
+    /// Une verification interrompue par l'arret du processus laisse sa date de
+    /// debut : la duree GPS hors trajet est alors comptee au lancement suivant.
+    private func recordInterruptedVerificationIfNeeded() {
+        let raw = userDefaults.double(forKey: Constants.verificationStartedAtKey)
+        guard raw > 0 else { return }
+        userDefaults.removeObject(forKey: Constants.verificationStartedAtKey)
+        let seconds = max(0, Int(Date().timeIntervalSince1970 - raw))
+        ViimDiagnostics.log("location.continuous.offTrip interrupted=true secondsUpperBound=\(seconds)")
     }
 
     private func endVerificationIfExpired(context: String) {
@@ -471,11 +468,19 @@ final class LocationService: NSObject, ObservableObject {
                   tripPhase: tripPhase,
                   hasActiveTrip: activeTrip != nil,
                   monitoringStartedAt: monitoringStartedAt,
-                  lastMovementEvidenceAt: lastMovementEvidenceAt,
                   now: Date()
               ) else { return }
+        if tripPhase == .starting {
+            resetStartCandidate(outcomeReason: "verificationExpired")
+        }
         ViimDiagnostics.log("location.verification.stop reason=expired context=\(context)")
         stopMonitoring()
+    }
+
+    /// Lecture directe du reglage « Position exacte », independante de l'etat
+    /// de collecte global (utilise par l'aide « Un trajet manque ? »).
+    var isPreciseLocationAuthorized: Bool {
+        manager.accuracyAuthorization == .fullAccuracy
     }
 
     func requestAuthorization() {
@@ -508,6 +513,7 @@ final class LocationService: NSObject, ObservableObject {
         shouldRequestCurrentLocationAfterAuthorization = false
         configureManager()
         ViimDiagnostics.log("location.requestCurrent state=\(authorizationState)")
+        pendingContextRequest = !isMonitoring
         manager.requestLocation()
     }
 
@@ -618,9 +624,12 @@ final class LocationService: NSObject, ObservableObject {
         manager.allowsBackgroundLocationUpdates = canTrackInBackground
         manager.startUpdatingLocation()
         isMonitoring = true
-        monitoringStartedAt = Date()
+        let startedAt = Date()
+        monitoringStartedAt = startedAt
+        userDefaults.set(startedAt.timeIntervalSince1970, forKey: Constants.verificationStartedAtKey)
         tripBegunDuringMonitoring = false
         scheduleIdleMonitoringFailsafe()
+        scheduleVerificationDeadline()
         ViimDiagnostics.log("location.start active authorization=\(authorizationState) mode=\(trackingMode.rawValue)")
     }
 
@@ -628,6 +637,9 @@ final class LocationService: NSObject, ObservableObject {
         shouldMonitorAfterAuthorization = false
         idleStopWorkItem?.cancel()
         idleStopWorkItem = nil
+        verificationDeadlineWorkItem?.cancel()
+        verificationDeadlineWorkItem = nil
+        userDefaults.removeObject(forKey: Constants.verificationStartedAtKey)
         manager.stopUpdatingLocation()
         manager.allowsBackgroundLocationUpdates = false
         clearPublishedSpeed()
@@ -999,11 +1011,32 @@ final class LocationService: NSObject, ObservableObject {
     /// se coupe a l'idle. La sortie de zone relance l'app (meme terminee) des
     /// les premieres centaines de metres du prochain trajet, bien avant le
     /// changement significatif de cellule.
+    /// Une zone de depart n'est armee qu'autour d'un point recent et precis :
+    /// une position ancienne ou approximative ferait manquer le depart.
+    static func isUsableDepartureAnchor(_ location: CLLocation, now: Date) -> Bool {
+        location.horizontalAccuracy >= 0
+            && location.horizontalAccuracy <= Constants.departureAnchorMaximumAccuracyMeters
+            && now.timeIntervalSince(location.timestamp) <= Constants.departureAnchorMaximumAge
+    }
+
     private func startDepartureRegionMonitoringIfAllowed() {
-        guard canTrackInBackground,
-              let center = (lastReceivedLocation ?? lastAcceptedLocation)?.coordinate else {
+        guard canTrackInBackground else { return }
+        let now = Date()
+        let anchor = [lastReceivedLocation, lastAcceptedLocation, latestLocation]
+            .compactMap { $0 }
+            .filter { Self.isUsableDepartureAnchor($0, now: now) }
+            .max { $0.timestamp < $1.timestamp }
+        guard let center = anchor?.coordinate else {
+            // Point ponctuel pour armer la zone ; il n'alimente pas la detection.
+            if !isMonitoring, !pendingDepartureAnchor, lastReceivedLocation ?? lastAcceptedLocation ?? latestLocation != nil {
+                pendingDepartureAnchor = true
+                pendingContextRequest = true
+                ViimDiagnostics.log("location.departureRegion.anchorRequest reason=staleOrImprecise")
+                manager.requestLocation()
+            }
             return
         }
+        pendingDepartureAnchor = false
 
         stopDepartureRegionMonitoring()
         let region = CLCircularRegion(
@@ -1334,7 +1367,13 @@ final class LocationService: NSObject, ObservableObject {
         resetStartCandidate(deleteJournal: false)
         belowStopSpeedSince = nil
         tripPhase = .active
+        if !tripBegunDuringMonitoring, let monitoringStartedAt {
+            ViimDiagnostics.log("location.verification.confirmed secondsBeforeTrip=\(Int(Date().timeIntervalSince(monitoringStartedAt)))")
+        }
         tripBegunDuringMonitoring = true
+        verificationDeadlineWorkItem?.cancel()
+        verificationDeadlineWorkItem = nil
+        userDefaults.removeObject(forKey: Constants.verificationStartedAtKey)
         recordCollectionHealth(.tripStarted)
         ViimDiagnostics.log("trip.begin samples=\(trip.sampleCount) distanceMeters=\(Int(trip.distanceMeters))")
     }
@@ -1595,6 +1634,22 @@ extension LocationService: CLLocationManagerDelegate {
             )
         }
         lastLocationBatchReceivedAt = receivedAt
+        // Un point demande pour le contexte (meteo, prix) n'alimente ni la
+        // detection de trajet ni la promotion en GPS continu.
+        if pendingContextRequest, !isMonitoring {
+            pendingContextRequest = false
+            if let fix = locations.filter(isUsable).max(by: { $0.timestamp < $1.timestamp }),
+               latestLocation == nil || fix.timestamp >= latestLocation!.timestamp {
+                latestLocation = fix
+            }
+            ViimDiagnostics.log("location.context.received count=\(locations.count)")
+            if pendingDepartureAnchor, canTrackInBackground {
+                startDepartureRegionMonitoringIfAllowed()
+                pendingDepartureAnchor = false
+            }
+            return
+        }
+        pendingContextRequest = false
         let wasPassiveWakeup = !isMonitoring &&
             canTrackInBackground &&
             UIApplication.shared.applicationState != .active
@@ -1677,6 +1732,8 @@ extension LocationService: CLLocationManagerDelegate {
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        pendingContextRequest = false
+        pendingDepartureAnchor = false
         let nsError = error as NSError
         if nsError.domain == kCLErrorDomain, nsError.code == CLError.denied.rawValue {
             // `kCLErrorDenied` peut signaler qu'une livraison est interdite
@@ -1688,6 +1745,9 @@ extension LocationService: CLLocationManagerDelegate {
             shouldRequestCurrentLocationAfterAuthorization = false
             idleStopWorkItem?.cancel()
             idleStopWorkItem = nil
+            verificationDeadlineWorkItem?.cancel()
+            verificationDeadlineWorkItem = nil
+            userDefaults.removeObject(forKey: Constants.verificationStartedAtKey)
             self.manager.stopUpdatingLocation()
             clearPublishedSpeed()
             isMonitoring = false

@@ -17,16 +17,8 @@ struct IndicatorSnapshot: Identifiable, Equatable {
         vehicleType: VehicleType
     ) -> IndicatorSnapshot {
         let comparison = DrivingIndicators.comparison(indicator, trips: trips, vehicleType: vehicleType)
-        let fallback: Double?
-        switch indicator {
-        case .speed:
-            fallback = TripMetricsCalculator.summarySpeedScoreMetric(summary).value.map(Double.init)
-        case .smoothness:
-            fallback = summary.avgScoreFluidite.map(Double.init)
-        case .consumption:
-            fallback = DrivingInsights.litersPer100Km(summary: summary)
-        }
-        return IndicatorSnapshot(indicator: indicator, value: comparison.current ?? fallback, comparison: comparison)
+        let value = DrivingIndicators.currentValue(indicator, trips: trips, vehicleType: vehicleType)
+        return IndicatorSnapshot(indicator: indicator, value: value, comparison: comparison)
     }
 }
 
@@ -121,7 +113,7 @@ extension DrivingIndicator {
         case .speed:
             return "Viim regarde combien de temps et de combien vous roulez au-dessus d'un seuil fixe propre à votre véhicule (80 km/h moto, 100 km/h voiture, 35 km/h vélo, plus une marge). Viim ne connaît pas la limitation de chaque route : ce score ne dit pas si vous avez respecté le Code de la route."
         case .smoothness:
-            return "Viim estime vos changements brusques de vitesse à partir du GPS et des capteurs du téléphone, ramenés à la distance parcourue. La qualité dépend du signal GPS et de la position du téléphone."
+            return "Viim estime vos changements brusques de vitesse à partir des seules variations de vitesse mesurées par le GPS, ramenées à la distance parcourue. Un signal GPS faible (immeubles, arbres, téléphone au fond d'un sac) rend l'estimation moins sûre."
         case .consumption:
             return "Viim estime les litres consommés à partir de la fiche de votre véhicule, de la distance et de votre façon de rouler. Ce n'est pas une mesure à la pompe : comparez-la à vos pleins réels."
         }
@@ -360,8 +352,8 @@ struct CalculationMethodView: View {
             title: "Variations de vitesse",
             symbol: "point.topleft.down.curvedto.point.bottomright.up",
             lines: [
-                "Estimées à partir des accélérations GPS et des capteurs du téléphone, rapportées à la distance.",
-                "Un téléphone qui bouge beaucoup ou un GPS faible rendent l'estimation moins sûre."
+                "Estimées à partir des seules variations de vitesse GPS, rapportées à la distance. Les capteurs de mouvement du téléphone ne sont pas utilisés pour ce score.",
+                "Un GPS faible ou des points espacés rendent l'estimation moins sûre."
             ]
         ),
         Section(
@@ -440,7 +432,7 @@ struct RecordingTipsCarousel: View {
         Tip(id: 1, symbol: "leaf.circle", tint: ViimColors.soleilText, title: "Mode économie d'énergie",
             text: "Ce mode peut retarder la détection des départs. Désactivez-le si des trajets manquent."),
         Tip(id: 2, symbol: "iphone.gen3", tint: ViimColors.indigoPagne, title: "Téléphone bien placé",
-            text: "Dans la poche ou fixé au guidon, mais pas en main : les mesures de variations restent plus justes."),
+            text: "Dans une poche ou fixé au guidon plutôt qu'au fond d'un sac : le GPS capte mieux et le tracé est plus juste."),
         Tip(id: 3, symbol: "person.2.fill", tint: ViimColors.laterite, title: "Passager ? Dites-le",
             text: "En taxi, bus ou à l'arrière d'une moto, marquez le trajet « Passager » : il sort de vos chiffres.")
     ]

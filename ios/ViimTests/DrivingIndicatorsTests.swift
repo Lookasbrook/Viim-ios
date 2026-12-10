@@ -37,6 +37,21 @@ final class DrivingIndicatorsTests: XCTestCase {
         return record
     }
 
+    func testCurrentValueFollowsContractWithoutMinimum() {
+        let trips = [
+            trip(daysAgo: 1, km: 10, speed: 90),
+            trip(daysAgo: 2, km: 30, speed: 70),
+            trip(daysAgo: 3, km: 50, speed: 10, vehicle: .voiture),
+            trip(daysAgo: 4, km: 50, speed: 10, role: .passagerTransport),
+            trip(daysAgo: 5, km: 50, speed: 10, scoreVersion: "score-v2"),
+            trip(daysAgo: 40, km: 50, speed: 10)
+        ]
+        let value = DrivingIndicators.currentValue(.speed, trips: trips, vehicleType: .moto, now: now)
+        XCTAssertEqual(value ?? 0, 75, accuracy: 0.001, "pondere par la distance, meme vehicule, meme formule, 30 jours")
+        XCTAssertEqual(DrivingIndicators.comparison(.speed, trips: trips, vehicleType: .moto, now: now).outcome, .insufficientData)
+        XCTAssertNil(DrivingIndicators.currentValue(.speed, trips: [], vehicleType: .moto, now: now))
+    }
+
     func testInsufficientDataBelowFiveTripsOrTwentyKm() {
         let trips = (0..<4).map { trip(daysAgo: Double($0) + 1) } + (0..<5).map { trip(daysAgo: Double($0) + 35) }
         XCTAssertEqual(
