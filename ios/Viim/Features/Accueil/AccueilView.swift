@@ -151,6 +151,7 @@ struct AccueilView: View {
             }
             .background(ViimColors.background.ignoresSafeArea())
             .navigationTitle("home.title")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     NavigationLink {
@@ -449,94 +450,75 @@ private struct HomeHero: View {
     var vehicleType: VehicleType? = nil
     var statusKey: LocalizedStringKey = "home.monitoring.status.passiveWakeup"
     var isTrackingActive = false
-    @State private var routeDrawn = false
 
     var body: some View {
-        ZStack(alignment: .leading) {
-            LinearGradient(
-                colors: [ViimColors.indigoPagne, Color(hex: 0x1B2256)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+        VStack(alignment: .leading, spacing: 0) {
+            Text(greetingKey)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(ViimColors.slateMuted)
 
-            Circle()
-                .fill(ViimColors.laterite.opacity(0.24))
-                .frame(width: 190, height: 190)
-                .blur(radius: 38)
-                .offset(x: 210, y: -55)
-            Circle()
-                .fill(ViimColors.soleilFaso.opacity(0.14))
-                .frame(width: 150, height: 150)
-                .blur(radius: 36)
-                .offset(x: -50, y: 80)
+            Text(displayName)
+                .font(.largeTitle.weight(.bold))
+                .foregroundStyle(ViimColors.inkNight)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 2)
 
-            SunriseHorizon(vehicleType: vehicleType ?? .moto, animate: routeDrawn)
+            Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                .font(.subheadline)
+                .foregroundStyle(ViimColors.slateMuted)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 4)
 
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 8) {
-                    HStack(spacing: 0) {
-                        Text(verbatim: "Viim")
-                            .foregroundStyle(.white)
-                        Text(verbatim: ".")
-                            .foregroundStyle(ViimColors.laterite)
-                    }
-                    .font(.system(size: 17, weight: .heavy, design: .rounded))
-
-                    Spacer(minLength: 8)
-
-                    HStack(spacing: 5) {
-                        Circle()
-                            .fill(isTrackingActive ? ViimColors.vertNere : ViimColors.soleilFaso)
-                            .frame(width: 6, height: 6)
-                        if let vehicleType {
-                            Image(systemName: vehicleType.symbolName)
-                                .font(.caption2.weight(.bold))
-                        }
-                        Text(statusKey)
-                            .font(.caption2.weight(.bold))
-                            .lineLimit(1)
-                    }
-                    .foregroundStyle(.white.opacity(0.94))
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(.white.opacity(0.14))
-                    .clipShape(Capsule())
-                }
-                .padding(.bottom, 4)
-
-                Text(greetingKey)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.80))
-                Text(displayName)
-                    .font(.system(size: 30, weight: .heavy, design: .rounded))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(ViimColors.soleilFaso)
-                    .padding(.top, 1)
-            }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 16)
+            statusPill
+                .padding(.top, 14)
         }
-        .frame(height: 164)
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .onAppear {
-            guard !routeDrawn else { return }
-            routeDrawn = true
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 2)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
         .accessibilityElement(children: .combine)
+    }
+
+    private var statusPill: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if isTrackingActive {
+                Image(systemName: "location.fill")
+                    .font(.caption.weight(.semibold))
+                    .accessibilityHidden(true)
+            } else if let vehicleType {
+                Image(systemName: vehicleType.symbolName)
+                    .font(.caption.weight(.semibold))
+                    .accessibilityHidden(true)
+            }
+
+            Text(statusKey)
+                .font(.subheadline.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(ViimColors.indigoPagne)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(
+            ViimColors.indigoPagne.opacity(0.08),
+            in: Capsule()
+        )
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var greetingKey: LocalizedStringKey {
         let hour = Calendar.current.component(.hour, from: Date())
-        return (5..<18).contains(hour) ? "home.greeting.morning" : "home.greeting.evening"
+        return (5..<18).contains(hour)
+            ? "home.greeting.morning"
+            : "home.greeting.evening"
     }
 
     private var displayName: String {
-        let trimmed = firstName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return trimmed.isEmpty ? String(localized: "home.greeting.defaultName") : trimmed
+        let trimmed = firstName?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+
+        return trimmed.isEmpty
+            ? String(localized: "home.greeting.defaultName")
+            : trimmed
     }
 }
 
