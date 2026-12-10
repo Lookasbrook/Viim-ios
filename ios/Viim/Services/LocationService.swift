@@ -268,6 +268,8 @@ final class LocationService: NSObject, ObservableObject {
         /// Duree maximale d'une verification GPS ouverte sans trajet confirme.
         static let verificationStartedAtKey = "viim.location.verificationStartedAt"
         static let verificationWindow: TimeInterval = 120
+        static let verificationHardLimit: TimeInterval = 300
+        static let verificationCandidateFreshness: TimeInterval = 30
         static let departureAnchorMaximumAge: TimeInterval = 120
         static let departureAnchorMaximumAccuracyMeters: CLLocationAccuracy = 100
         static let publishedSpeedMaximumAge: TimeInterval = 15
@@ -434,22 +436,34 @@ final class LocationService: NSObject, ObservableObject {
         tripPhase: TripDetectionPhase,
         hasActiveTrip: Bool,
         monitoringStartedAt: Date?,
+        lastCandidateSampleAt: Date? = nil,
         now: Date
     ) -> Bool {
         guard !hasActiveTrip, tripPhase == .idle || tripPhase == .starting,
               let monitoringStartedAt else { return false }
-        return now.timeIntervalSince(monitoringStartedAt) >= Constants.verificationWindow
+        let elapsed = now.timeIntervalSince(monitoringStartedAt)
+        guard elapsed >= Constants.verificationWindow else { return false }
+        // Un candidat encore alimente (point en mouvement de moins de 30 s)
+        // obtient un seul prolongement, borne : un depart reel n'est pas perdu
+        // et le GPS ne reste jamais allume indefiniment sans trajet.
+        if tripPhase == .starting,
+           elapsed < Constants.verificationHardLimit,
+           let lastCandidateSampleAt,
+           now.timeIntervalSince(lastCandidateSampleAt) < Constants.verificationCandidateFreshness {
+            return false
+        }
+        return true
     }
 
     /// Echeance de la verification : evaluee aussi a chaque livraison et a la
     /// reprise, la minuterie ne faisant que garantir l'arret si rien n'arrive.
-    private func scheduleVerificationDeadline() {
+    private func scheduleVerificationDeadline(after delay: TimeInterval = Constants.verificationWindow + 1) {
         verificationDeadlineWorkItem?.cancel()
         let workItem = DispatchWorkItem { [weak self] in
             self?.endVerificationIfExpired(context: "deadline")
         }
         verificationDeadlineWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + Constants.verificationWindow + 1, execute: workItem)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
     }
 
     /// Une verification interrompue par l'arret du processus laisse sa date de
@@ -468,8 +482,14 @@ final class LocationService: NSObject, ObservableObject {
                   tripPhase: tripPhase,
                   hasActiveTrip: activeTrip != nil,
                   monitoringStartedAt: monitoringStartedAt,
+                  lastCandidateSampleAt: candidateSamples.last?.timestamp,
                   now: Date()
-              ) else { return }
+              ) else {
+            if isMonitoring, tripPhase == .starting, verificationDeadlineWorkItem == nil || context == "deadline" {
+                scheduleVerificationDeadline(after: Constants.verificationCandidateFreshness)
+            }
+            return
+        }
         if tripPhase == .starting {
             resetStartCandidate(outcomeReason: "verificationExpired")
         }
@@ -1028,7 +1048,7 @@ final class LocationService: NSObject, ObservableObject {
             .max { $0.timestamp < $1.timestamp }
         guard let center = anchor?.coordinate else {
             // Point ponctuel pour armer la zone ; il n'alimente pas la detection.
-            if !isMonitoring, !pendingDepartureAnchor, lastReceivedLocation ?? lastAcceptedLocation ?? latestLocation != nil {
+            if !isMonitoring, !pendingDepartureAnchor, authorizationState == .authorizedAlways {
                 pendingDepartureAnchor = true
                 pendingContextRequest = true
                 ViimDiagnostics.log("location.departureRegion.anchorRequest reason=staleOrImprecise")
@@ -1636,7 +1656,8 @@ extension LocationService: CLLocationManagerDelegate {
         lastLocationBatchReceivedAt = receivedAt
         // Un point demande pour le contexte (meteo, prix) n'alimente ni la
         // detection de trajet ni la promotion en GPS continu.
-        if pendingContextRequest, !isMonitoring {
+        if pendingContextRequest, !isMonitoring,
+           !(canTrackInBackground && shouldPromotePassiveWakeupToContinuousMonitoring(locations)) {
             pendingContextRequest = false
             if let fix = locations.filter(isUsable).max(by: { $0.timestamp < $1.timestamp }),
                latestLocation == nil || fix.timestamp >= latestLocation!.timestamp {
@@ -1682,6 +1703,11 @@ extension LocationService: CLLocationManagerDelegate {
             }
         }
 
+        // L'echeance est evaluee avant d'ingerer : une minuterie retardee ne
+        // doit pas laisser des points tardifs confirmer un trajet hors fenetre.
+        let wasMonitoring = isMonitoring
+        endVerificationIfExpired(context: "delivery")
+        if wasMonitoring, !isMonitoring { return }
         locations.sorted { $0.timestamp < $1.timestamp }.forEach(ingest)
         endVerificationIfExpired(context: "delivery")
     }

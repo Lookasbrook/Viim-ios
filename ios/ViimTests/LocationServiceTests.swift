@@ -1353,7 +1353,19 @@ final class LocationServiceTests: XCTestCase {
         ))
         XCTAssertTrue(LocationService.shouldEndVerification(
             tripPhase: .starting, hasActiveTrip: false, monitoringStartedAt: start, now: start.addingTimeInterval(121)
-        ), "un candidat non confirme a 120 s est abandonne")
+        ), "un candidat non confirme et sans point recent est abandonne a 120 s")
+        XCTAssertFalse(LocationService.shouldEndVerification(
+            tripPhase: .starting, hasActiveTrip: false, monitoringStartedAt: start,
+            lastCandidateSampleAt: start.addingTimeInterval(115), now: start.addingTimeInterval(121)
+        ), "un candidat encore alimente est prolonge")
+        XCTAssertTrue(LocationService.shouldEndVerification(
+            tripPhase: .starting, hasActiveTrip: false, monitoringStartedAt: start,
+            lastCandidateSampleAt: start.addingTimeInterval(299), now: start.addingTimeInterval(301)
+        ), "le prolongement est borne a 5 minutes")
+        XCTAssertTrue(LocationService.shouldEndVerification(
+            tripPhase: .idle, hasActiveTrip: false, monitoringStartedAt: start,
+            lastCandidateSampleAt: start.addingTimeInterval(115), now: start.addingTimeInterval(121)
+        ), "sans candidat, aucun prolongement")
         XCTAssertFalse(LocationService.shouldEndVerification(
             tripPhase: .starting, hasActiveTrip: false, monitoringStartedAt: start, now: start.addingTimeInterval(90)
         ))
