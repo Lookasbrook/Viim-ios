@@ -1656,10 +1656,12 @@ extension LocationService: CLLocationManagerDelegate {
         lastLocationBatchReceivedAt = receivedAt
         // Un point demande pour le contexte (meteo, prix) n'alimente ni la
         // detection de trajet ni la promotion en GPS continu.
-        // Seul un point qui montre une vitesse de depart echappe a ce routage :
-        // un point immobile (meme sans position connue) ne relance pas le GPS.
+        // Seul un point en mouvement echappe a ce routage : vitesse de depart,
+        // ou deplacement mesure depuis une position connue. Un point immobile
+        // sans reference ne relance jamais le GPS.
         if pendingContextRequest, !isMonitoring,
-           !locations.contains(where: { isUsable($0) && $0.speed * 3.6 >= Constants.startSpeedThresholdKmh }) {
+           !locations.contains(where: { isUsable($0) && $0.speed * 3.6 >= Constants.startSpeedThresholdKmh }),
+           !(lastAcceptedLocation != nil && canTrackInBackground && shouldPromotePassiveWakeupToContinuousMonitoring(locations)) {
             pendingContextRequest = false
             if let fix = locations.filter(isUsable).max(by: { $0.timestamp < $1.timestamp }),
                latestLocation == nil || fix.timestamp >= latestLocation!.timestamp {
