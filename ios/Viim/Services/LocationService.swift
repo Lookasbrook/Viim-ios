@@ -332,6 +332,7 @@ final class LocationService: NSObject, ObservableObject {
     /// est invalidee des l'arret : jamais au repos.
     private var tripActivitySession: Any?
     private let tripActivitySessionFactory: () -> Any?
+    private let applicationStateProvider: () -> UIApplication.State
     private var serviceDiagnosticsTask: Task<Void, Never>?
     private let activeTripJournal: ActiveTripJournal?
     private let collectionHealthJournal: (any CollectionHealthJournaling)?
@@ -377,9 +378,13 @@ final class LocationService: NSObject, ObservableObject {
                 return CLBackgroundActivitySession()
             }
             return nil
+        },
+        applicationStateProvider: @escaping () -> UIApplication.State = {
+            UIApplication.shared.applicationState
         }
     ) {
         self.tripActivitySessionFactory = tripActivitySessionFactory
+        self.applicationStateProvider = applicationStateProvider
         self.activeTripJournal = activeTripJournal
         self.collectionHealthJournal = collectionHealthJournal
         self.manager = manager
@@ -561,7 +566,7 @@ final class LocationService: NSObject, ObservableObject {
     func prepareForForegroundUse() {
         // Appele aussi a la configuration : ne jamais pretendre etre au premier
         // plan lors d'une relance froide en arriere-plan.
-        isAppInBackground = UIApplication.shared.applicationState == .background
+        isAppInBackground = applicationStateProvider() == .background
         finishInactiveActiveTripIfNeeded()
         shouldMonitorAfterAuthorization = false
         configureManager()
@@ -894,13 +899,13 @@ final class LocationService: NSObject, ObservableObject {
         guard tripActivitySession == nil, canTrackInBackground else { return }
         // Apple : une nouvelle session ne peut etre ouverte qu'au premier plan.
         guard !isEffectivelyInBackground,
-              UIApplication.shared.applicationState == .active else {
+              applicationStateProvider() == .active else {
             ViimDiagnostics.log("location.tripActivitySession.unavailable reason=notActive")
             return
         }
         tripActivitySession = tripActivitySessionFactory()
         if tripActivitySession != nil {
-            ViimDiagnostics.log("location.tripActivitySession.start appState=\(UIApplication.shared.applicationState.rawValue)")
+            ViimDiagnostics.log("location.tripActivitySession.start appState=\(applicationStateProvider().rawValue)")
         }
     }
 
@@ -926,7 +931,7 @@ final class LocationService: NSObject, ObservableObject {
     /// `isAppInBackground` suit les phases de scene ; lors d'une relance froide
     /// en arriere-plan, un callback peut arriver avant la premiere phase.
     private var isEffectivelyInBackground: Bool {
-        isAppInBackground || UIApplication.shared.applicationState == .background
+        isAppInBackground || applicationStateProvider() == .background
     }
 
     /// Invariant unique de la fleche : trajet confirme, suivi continu, fond autorise.

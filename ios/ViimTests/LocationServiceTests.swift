@@ -1555,6 +1555,64 @@ final class LocationServiceTests: XCTestCase {
         XCTAssertFalse(manager.monitoredRegions.contains { $0.identifier == "viim.tripRelay" })
     }
 
+    func testInactiveAppNeverCreatesTripActivitySession() {
+        let manager = LocationManagerSpy(authorizationStatus: .authorizedAlways)
+        var created = 0
+        let service = LocationService(
+            manager: manager,
+            backgroundRefreshStatusProvider: { .available },
+            alwaysServiceSessionFactory: { NSObject() },
+            tripActivitySessionFactory: { created += 1; return NSObject() },
+            applicationStateProvider: { .inactive }
+        )
+        service.prepareForForegroundUse()
+        service.startMonitoring()
+        driveUntilTripBegins(service)
+        XCTAssertEqual(service.tripPhase, .active)
+        XCTAssertEqual(created, 0)
+        XCTAssertFalse(service.hasTripActivitySession)
+        XCTAssertTrue(manager.showsBackgroundLocationIndicator)
+    }
+
+    func testColdBackgroundLaunchIsTreatedAsBackground() {
+        let manager = LocationManagerSpy(authorizationStatus: .authorizedAlways)
+        var created = 0
+        let service = LocationService(
+            manager: manager,
+            backgroundRefreshStatusProvider: { .available },
+            alwaysServiceSessionFactory: { NSObject() },
+            tripActivitySessionFactory: { created += 1; return NSObject() },
+            applicationStateProvider: { .background }
+        )
+        // La configuration appelle prepareForForegroundUse meme lors d'une relance froide.
+        service.prepareForForegroundUse()
+        service.startMonitoring()
+        driveUntilTripBegins(service)
+        XCTAssertEqual(service.tripPhase, .active)
+        XCTAssertEqual(created, 0)
+        XCTAssertTrue(manager.monitoredRegions.contains { $0.identifier == "viim.tripRelay" })
+    }
+
+    func testIndicatorFollowsTripThroughReconfiguration() {
+        let manager = LocationManagerSpy(authorizationStatus: .authorizedAlways)
+        let service = LocationService(
+            manager: manager,
+            backgroundRefreshStatusProvider: { .available },
+            alwaysServiceSessionFactory: { NSObject() },
+            tripActivitySessionFactory: { NSObject() },
+            applicationStateProvider: { .background }
+        )
+        service.prepareForForegroundUse()
+        service.startMonitoring()
+        driveUntilTripBegins(service)
+        service.setBatterySavingMode(true)
+        XCTAssertTrue(manager.showsBackgroundLocationIndicator)
+
+        service.stopMonitoring()
+        service.setBatterySavingMode(false)
+        XCTAssertFalse(manager.showsBackgroundLocationIndicator)
+    }
+
     func testInheritedRelayRegionSurvivesRestoreAndItsExitRestartsDetection() {
         let manager = LocationManagerSpy(authorizationStatus: .authorizedAlways)
         manager.trackedRegions.insert(
