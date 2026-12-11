@@ -241,7 +241,7 @@ final class TripRecorder: ObservableObject {
             if case .duplicate = $0 { return true }
             return false
         }
-        recordCollectionHealthOutcome(kept ? .recovered : (retryable ? .failedRetryable : .rejected), at: draft.lastMovingAt)
+        recordCollectionHealthOutcome(retryable ? .failedRetryable : (kept ? .recovered : .rejected), at: draft.lastMovingAt)
         guard !retryable else {
             processedTripIDs.remove(draft.id)
             return

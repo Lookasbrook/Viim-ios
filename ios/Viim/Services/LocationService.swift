@@ -583,7 +583,7 @@ final class LocationService: NSObject, ObservableObject {
         guard isMonitoring, authorizationState.canTrackLocation else { return }
         if isAppInBackground && !canTrackInBackground { return }
         configureManager()
-        if !isAppInBackground {
+        if activeTrip != nil {
             // Trajet demarre en arriere-plan puis app ouverte : c'est le seul
             // moment ou iOS autorise a ouvrir la session d'activite.
             beginTripActivitySessionIfNeeded()
@@ -597,6 +597,10 @@ final class LocationService: NSObject, ObservableObject {
     /// Location relance Viim en arriere-plan apres une terminaison systeme.
     func restoreAutomaticTrackingSession() {
         configureManager()
+        if !isMonitoring {
+            // Zone relais heritee d'un processus termine en plein trajet.
+            stopTripRelayRegion()
+        }
         if canTrackInBackground {
             beginAlwaysServiceSessionIfNeeded()
             startPassiveWakeupMonitoringIfAllowed()
@@ -668,8 +672,6 @@ final class LocationService: NSObject, ObservableObject {
         }
         stopDepartureRegionMonitoring()
         manager.allowsBackgroundLocationUpdates = canTrackInBackground
-        beginTripActivitySessionIfNeeded()
-        manager.showsBackgroundLocationIndicator = canTrackInBackground
         manager.startUpdatingLocation()
         isMonitoring = true
         let startedAt = Date()
@@ -690,9 +692,7 @@ final class LocationService: NSObject, ObservableObject {
         userDefaults.removeObject(forKey: Constants.verificationStartedAtKey)
         manager.stopUpdatingLocation()
         manager.allowsBackgroundLocationUpdates = false
-        manager.showsBackgroundLocationIndicator = false
-        endTripActivitySession()
-        stopTripRelayRegion()
+        releaseTripVisibility()
         clearPublishedSpeed()
         if isMonitoring, !tripBegunDuringMonitoring, let monitoringStartedAt {
             ViimDiagnostics.log("location.continuous.offTrip seconds=\(Int(Date().timeIntervalSince(monitoringStartedAt)))")
@@ -854,7 +854,7 @@ final class LocationService: NSObject, ObservableObject {
         manager.pausesLocationUpdatesAutomatically = false
         // Fleche bleue uniquement pendant le GPS continu (transparence Apple
         // pour Always) ; jamais au repos.
-        manager.showsBackgroundLocationIndicator = canTrackInBackground && isMonitoring
+        manager.showsBackgroundLocationIndicator = canTrackInBackground && isMonitoring && activeTrip != nil
         manager.activityType = vehicleType == .velo ? .fitness : .otherNavigation
         manager.desiredAccuracy = batterySavingMode ? Constants.economyAccuracyMeters : Constants.normalAccuracyMeters
         manager.distanceFilter = batterySavingMode ? Constants.economyDistanceFilterMeters : Constants.normalDistanceFilterMeters
@@ -892,7 +892,7 @@ final class LocationService: NSObject, ObservableObject {
     private func beginTripActivitySessionIfNeeded() {
         guard tripActivitySession == nil, canTrackInBackground else { return }
         // Apple : une nouvelle session ne peut etre ouverte qu'au premier plan.
-        guard !isAppInBackground else {
+        guard !isEffectivelyInBackground else {
             ViimDiagnostics.log("location.tripActivitySession.unavailable reason=background")
             return
         }
@@ -913,7 +913,22 @@ final class LocationService: NSObject, ObservableObject {
 
     var hasTripActivitySession: Bool { tripActivitySession != nil }
 
+    /// Toute fin de trajet ou d'autorisation de fond retire fleche, session
+    /// et zone relais, sans attendre un callback ulterieur.
+    private func releaseTripVisibility() {
+        manager.showsBackgroundLocationIndicator = false
+        endTripActivitySession()
+        stopTripRelayRegion()
+    }
+
+    /// `isAppInBackground` suit les phases de scene ; lors d'une relance froide
+    /// en arriere-plan, un callback peut arriver avant la premiere phase.
+    private var isEffectivelyInBackground: Bool {
+        isAppInBackground || UIApplication.shared.applicationState == .background
+    }
+
     private func endAlwaysServiceSession() {
+        releaseTripVisibility()
         serviceDiagnosticsTask?.cancel()
         serviceDiagnosticsTask = nil
         guard #available(iOS 18.0, *) else {
@@ -1452,6 +1467,11 @@ final class LocationService: NSObject, ObservableObject {
         verificationDeadlineWorkItem = nil
         userDefaults.removeObject(forKey: Constants.verificationStartedAtKey)
         recordCollectionHealth(.tripStarted)
+        // Trajet confirme : fleche visible (transparence Apple) et session
+        // d'activite si l'app est au premier plan. Jamais pendant une simple
+        // verification, pour qu'un faux reveil au repos reste invisible.
+        manager.showsBackgroundLocationIndicator = canTrackInBackground
+        beginTripActivitySessionIfNeeded()
         ViimDiagnostics.log("trip.begin samples=\(trip.sampleCount) distanceMeters=\(Int(trip.distanceMeters))")
     }
 
@@ -1504,6 +1524,7 @@ final class LocationService: NSObject, ObservableObject {
         lastRouteLocation = nil
         belowStopSpeedSince = nil
         tripPhase = .idle
+        releaseTripVisibility()
     }
 
     private func finishInactiveActiveTripIfNeeded(now: Date = Date()) {
@@ -1781,7 +1802,7 @@ extension LocationService: CLLocationManagerDelegate {
     /// chaque livraison, force un reveil a chaque sortie : aucune fleche au
     /// repos, la zone disparait des l'arret du suivi continu.
     private func armTripRelayRegionIfNeeded(at location: CLLocation) {
-        guard isMonitoring, canTrackInBackground, isAppInBackground,
+        guard isMonitoring, canTrackInBackground, isEffectivelyInBackground,
               tripActivitySession == nil,
               location.horizontalAccuracy >= 0,
               location.horizontalAccuracy <= Constants.tripRelayMaximumAccuracyMeters else {
@@ -1838,7 +1859,16 @@ extension LocationService: CLLocationManagerDelegate {
                 // La zone suivante est armee a la prochaine livraison GPS.
                 resumeContinuousUpdatesIfNeeded(context: "tripRelay")
             } else {
+                // Relance apres terminaison en plein trajet : le brouillon a
+                // ete recupere au lancement ; on reprend la detection comme
+                // pour une sortie de zone de depart.
                 stopTripRelayRegion()
+                if UIApplication.shared.applicationState != .active {
+                    recordCollectionHealth(.passiveWakeupReceived)
+                }
+                if canTrackInBackground {
+                    startMonitoring()
+                }
             }
             return
         }
@@ -1870,6 +1900,11 @@ extension LocationService: CLLocationManagerDelegate {
         monitoringDidFailFor region: CLRegion?,
         withError error: Error
     ) {
+        if region?.identifier == Constants.tripRelayRegionIdentifier {
+            tripRelayRegion = nil
+            ViimDiagnostics.log("location.tripRelay.failed")
+            return
+        }
         if region?.identifier == Constants.departureRegionIdentifier {
             departureRegionMonitoringConfirmed = false
         }
@@ -1895,8 +1930,7 @@ extension LocationService: CLLocationManagerDelegate {
             verificationDeadlineWorkItem = nil
             userDefaults.removeObject(forKey: Constants.verificationStartedAtKey)
             self.manager.stopUpdatingLocation()
-            endTripActivitySession()
-            stopTripRelayRegion()
+            releaseTripVisibility()
             clearPublishedSpeed()
             isMonitoring = false
             monitoringStartedAt = nil
