@@ -59,6 +59,37 @@ final class TripQualityEngineTests: XCTestCase {
         XCTAssertTrue(report.shouldPersist)
     }
 
+    func testDeliveryGapsAloneKeepTripForReviewInsteadOfRejecting() {
+        let start = Date(timeIntervalSince1970: 1_783_000_000)
+        // Terrain 2026-12-10 : points precis mais trous de 5 a 11 minutes.
+        let offsets: [TimeInterval] = [0, 20, 40, 60, 352, 372, 1_032, 1_052, 1_342, 1_362]
+        let route = offsets.enumerated().map { index, offset in
+            sample(
+                latitude: 46.8915 + Double(index) * 0.004,
+                longitude: -71.2137,
+                speed: 40,
+                accuracy: 5,
+                timestamp: start.addingTimeInterval(offset)
+            )
+        }
+        let report = TripQualityEngine.report(
+            completedTrip: CompletedDetectedTrip(
+                id: UUID(),
+                startedAt: start,
+                endedAt: start.addingTimeInterval(1_362),
+                distanceMeters: 4_000,
+                sampleCount: route.count
+            ),
+            samples: route,
+            vehicleType: .voiture
+        )
+
+        XCTAssertLessThan(report.score, 50)
+        XCTAssertEqual(report.confidence, .needsReview)
+        XCTAssertTrue(report.reasonCodes.contains(.gpsCoverageIncomplete))
+        XCTAssertTrue(report.shouldPersist)
+    }
+
     func testMissingGpsAtTripStartReducesCoverage() {
         let start = Date(timeIntervalSince1970: 1_783_000_000)
         let offsets: [TimeInterval] = [240, 330, 420, 510, 600]

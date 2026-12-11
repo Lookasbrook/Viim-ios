@@ -1,5 +1,6 @@
 import Combine
 import CoreLocation
+import CryptoKit
 import Foundation
 
 @MainActor
@@ -8,6 +9,11 @@ final class TripRecorder: ObservableObject {
     /// Un brouillon ancien reste recuperable tant que ses mesures satisfont
     /// les controles de fiabilite de `TripManager`.
     static let maximumRecoverableActiveDraftAge: TimeInterval = 12 * 60 * 60
+    /// Au-dela de ce silence entre deux points, un brouillon recupere est
+    /// decoupe en portions observees distinctes. Les trous constates en route
+    /// (jusqu'a ~8 min, terrain 2026-12-10) restent dans une meme portion ;
+    /// aucune distance n'est calculee a travers un decoupage.
+    static let recoverySegmentGap: TimeInterval = 10 * 60
     private let journal: any ActiveTripJournaling
     private let tripManager: TripManager
     private let fuelCostEnricher: TripFuelCostEnricher
@@ -152,6 +158,12 @@ final class TripRecorder: ObservableObject {
             }
             return
         }
+        let segments = Self.splitAtGaps(samples, maximumGap: Self.recoverySegmentGap)
+        if segments.count > 1 {
+            recoverSegmented(draft: draft, segments: segments, totalSampleCount: samples.count)
+            return
+        }
+
         let completedTrip = CompletedDetectedTrip(
             id: draft.id,
             startedAt: draft.startedAt,
@@ -182,6 +194,93 @@ final class TripRecorder: ObservableObject {
         if outcome.shouldDeleteJournal {
             ViimDiagnostics.log("trip.recorder.recovered id=\(draft.id.uuidString) samples=\(samples.count)")
         }
+    }
+
+    /// Brouillon interrompu par de longs silences : chaque portion observee est
+    /// evaluee et enregistree seule, avec un identifiant stable (relance sure).
+    /// Le brouillon n'est finalise que lorsque toutes les portions ont un
+    /// resultat durable.
+    private func recoverSegmented(
+        draft: ActiveTripDraftRecord,
+        segments: [[LocationSample]],
+        totalSampleCount: Int
+    ) {
+        var outcomes: [TripPersistenceOutcome] = []
+        for (index, segment) in segments.enumerated() {
+            guard let first = segment.first, let last = segment.last else { continue }
+            let segmentID = Self.segmentID(draftID: draft.id, index: index)
+            let lastMoving = segment.last(where: { $0.speedKmh >= 5 })?.timestamp ?? last.timestamp
+            let completedTrip = CompletedDetectedTrip(
+                id: segmentID,
+                startedAt: index == 0 ? min(draft.startedAt, first.timestamp) : first.timestamp,
+                endedAt: max(lastMoving, first.timestamp),
+                distanceMeters: TripMetricsCalculator.distanceMetric(
+                    samples: segment,
+                    vehicleType: draft.vehicleType
+                ).value ?? 0,
+                sampleCount: segment.count,
+                observedDuration: LocationService.observedMovementDuration(samples: segment)
+            )
+            let outcome = tripManager.persistCompletedTrip(
+                completedTrip,
+                samples: segment,
+                vehicleType: draft.vehicleType,
+                fuelProfile: resolvedFuelProfile(for: draft.vehicleType),
+                fuelSettings: fuelSettings
+            )
+            scheduleOfficialFuelCostEnrichmentIfNeeded(tripID: segmentID, outcome: outcome)
+            ViimDiagnostics.log(
+                "trip.capture.outcome id=\(segmentID.uuidString) status=\(outcome.status) reason=\(outcome.reason) source=recoveredSegment parent=\(draft.id.uuidString) index=\(index)"
+            )
+            outcomes.append(outcome)
+        }
+
+        let retryable = outcomes.contains { !$0.shouldDeleteJournal }
+        let kept = outcomes.contains {
+            if case .persisted = $0 { return true }
+            if case .duplicate = $0 { return true }
+            return false
+        }
+        recordCollectionHealthOutcome(kept ? .recovered : (retryable ? .failedRetryable : .rejected), at: draft.lastMovingAt)
+        guard !retryable else {
+            processedTripIDs.remove(draft.id)
+            return
+        }
+        finalizeJournalTrip(
+            id: draft.id,
+            status: kept ? "persisted" : "rejected",
+            reason: "segmented:\(segments.count)",
+            source: "recovered",
+            sampleCount: totalSampleCount
+        )
+        ViimDiagnostics.log("trip.recorder.recovered id=\(draft.id.uuidString) samples=\(totalSampleCount) segments=\(segments.count)")
+    }
+
+    /// Decoupe une trace aux silences superieurs a `maximumGap`. Les points
+    /// sont tries par heure de mesure ; aucun point n'est cree ni deplace.
+    static func splitAtGaps(_ samples: [LocationSample], maximumGap: TimeInterval) -> [[LocationSample]] {
+        var segments: [[LocationSample]] = []
+        for sample in samples.sorted(by: { $0.timestamp < $1.timestamp }) {
+            if let last = segments.last?.last,
+               sample.timestamp.timeIntervalSince(last.timestamp) <= maximumGap {
+                segments[segments.count - 1].append(sample)
+            } else {
+                segments.append([sample])
+            }
+        }
+        return segments
+    }
+
+    /// Identifiant stable d'une portion : la portion 0 garde celui du brouillon,
+    /// les suivantes derivent de (brouillon, index) pour qu'une relance
+    /// retombe sur le meme identifiant (doublon reconnu, jamais duplique).
+    static func segmentID(draftID: UUID, index: Int) -> UUID {
+        guard index > 0 else { return draftID }
+        var bytes = Array(SHA256.hash(data: Data("\(draftID.uuidString)#\(index)".utf8)).prefix(16))
+        bytes[6] = (bytes[6] & 0x0F) | 0x50
+        bytes[8] = (bytes[8] & 0x3F) | 0x80
+        return UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+                           bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
     }
 
     static func isActiveDraftStale(lastUpdatedAt: Date, now: Date) -> Bool {

@@ -175,7 +175,12 @@ enum TripQualityEngine {
 
         let score = max(0, min(100, 100 - penalty))
         let confidence: TripQualityConfidence
-        if shouldReject || score < 50 {
+        // Seules les raisons bloquantes (trop court, trop peu de points,
+        // precision inexploitable, trop de segments impossibles, distance
+        // incalculable) rejettent. Des trous de livraison iOS seuls ne
+        // prouvent pas que le trajet n'a pas eu lieu : il est conserve
+        // « a verifier », sans score ni chiffres de conduite.
+        if shouldReject {
             confidence = .rejected
         } else if score >= 85 {
             confidence = .reliable

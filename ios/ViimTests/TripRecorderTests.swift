@@ -315,6 +315,65 @@ final class TripRecorderTests: XCTestCase {
         XCTAssertTrue(try journal.activeDrafts().isEmpty)
     }
 
+    func testSplitAtGapsKeepsShortGapsAndCutsLongSilences() {
+        let start = Date(timeIntervalSince1970: 1_783_000_000)
+        let samples = [0, 290, 780, 1_500, 1_520].map { offset in
+            sample(latitude: 12.37, longitude: -1.51, speedKmh: 20, timestamp: start.addingTimeInterval(TimeInterval(offset)))
+        }
+        // 290 s et 490 s restent dans la portion ; 720 s > 10 min la coupe.
+        let segments = TripRecorder.splitAtGaps(samples.reversed(), maximumGap: TripRecorder.recoverySegmentGap)
+        XCTAssertEqual(segments.map(\.count), [3, 2])
+        XCTAssertEqual(segments[0].first?.timestamp, start)
+    }
+
+    func testSegmentIDIsStableAndDistinctPerPortion() {
+        let draft = UUID()
+        XCTAssertEqual(TripRecorder.segmentID(draftID: draft, index: 0), draft)
+        XCTAssertEqual(TripRecorder.segmentID(draftID: draft, index: 1), TripRecorder.segmentID(draftID: draft, index: 1))
+        XCTAssertNotEqual(TripRecorder.segmentID(draftID: draft, index: 1), TripRecorder.segmentID(draftID: draft, index: 2))
+        XCTAssertNotEqual(TripRecorder.segmentID(draftID: draft, index: 1), draft)
+    }
+
+    func testRecoveredDraftWithLongSilenceKeepsEachObservedPortion() throws {
+        let persistenceController = PersistenceController(inMemory: true)
+        let context = persistenceController.container.viewContext
+        let store = TripStore(context: context)
+        let manager = TripManager(store: store)
+        let journal = ActiveTripJournal(context: context)
+        let recorder = TripRecorder(journal: journal, tripManager: manager)
+        let start = Date().addingTimeInterval(-7_200)
+        let firstLeg = routeSamples(start: start)
+        let secondStart = start.addingTimeInterval(600 + 1_800)
+        let secondLeg = routeSamples(start: secondStart).map { item in
+            sample(latitude: item.latitude + 0.05, longitude: item.longitude, speedKmh: item.speedKmh, timestamp: item.timestamp)
+        }
+        let samples = firstLeg + secondLeg
+        let tripId = UUID()
+        try journal.startTrip(
+            ActiveDetectedTrip(
+                id: tripId,
+                startedAt: start,
+                lastUpdatedAt: secondStart.addingTimeInterval(600),
+                lastMovingAt: secondStart.addingTimeInterval(600),
+                distanceMeters: 9_000,
+                sampleCount: samples.count
+            ),
+            vehicleType: .moto,
+            samples: samples
+        )
+
+        recorder.recoverActiveTrips()
+
+        let saved = try store.fetchRecentTrips(limit: 10)
+        XCTAssertEqual(Set(saved.map(\.id)), [tripId, TripRecorder.segmentID(draftID: tripId, index: 1)])
+        XCTAssertTrue(saved.allSatisfy { $0.routePoints.count == 5 })
+        XCTAssertTrue(try journal.activeDrafts().isEmpty)
+
+        // Relance : aucun doublon.
+        recorder.recoverActiveTrips()
+        XCTAssertEqual(try store.fetchRecentTrips(limit: 10).count, 2)
+    }
+
     private func routeSamples(start: Date) -> [LocationSample] {
         [
             sample(latitude: 12.3714, longitude: -1.5197, speedKmh: 0, timestamp: start),

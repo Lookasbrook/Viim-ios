@@ -1119,7 +1119,7 @@ final class LocationServiceTests: XCTestCase {
         XCTAssertFalse(service.isPassiveWakeupMonitoring)
     }
 
-    func testGrantingAlwaysEnablesDiscreteBackgroundServiceWithoutBluePill() {
+    func testGrantingAlwaysEnablesBackgroundServiceWithBluePillOnlyWhileTracking() {
         let manager = LocationManagerSpy(authorizationStatus: .authorizedWhenInUse)
         let suiteName = "LocationServiceTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
@@ -1142,8 +1142,14 @@ final class LocationServiceTests: XCTestCase {
 
         XCTAssertTrue(service.hasAlwaysServiceSession)
         XCTAssertTrue(manager.allowsBackgroundLocationUpdates)
-        XCTAssertFalse(manager.showsBackgroundLocationIndicator)
+        // GPS continu en cours : fleche visible (transparence Apple) ...
+        XCTAssertTrue(manager.showsBackgroundLocationIndicator)
         XCTAssertTrue(service.isPassiveWakeupMonitoring)
+
+        // ... et jamais au repos.
+        service.stopMonitoring()
+        XCTAssertFalse(manager.showsBackgroundLocationIndicator)
+        XCTAssertFalse(manager.allowsBackgroundLocationUpdates)
     }
 
     func testDepartureRegionArmsOnIdleStopAndPromotesOnExit() {
@@ -1472,6 +1478,103 @@ private final class CollectionHealthJournalSpy: CollectionHealthJournaling {
     func append(_ event: CollectionHealthEvent, now: Date) throws {
         events.append(event)
     }
+
+    // MARK: - Continuite GPS en trajet (terrain 2026-12-10)
+
+    private func relayFix(_ latitude: Double, at date: Date = Date()) -> CLLocation {
+        CLLocation(
+            coordinate: CLLocationCoordinate2D(latitude: latitude, longitude: -71.2137),
+            altitude: 0,
+            horizontalAccuracy: 8,
+            verticalAccuracy: 10,
+            course: 0,
+            speed: 14,
+            timestamp: date
+        )
+    }
+
+    func testTripActivitySessionOpensInForegroundAndEndsWithMonitoring() {
+        let manager = LocationManagerSpy(authorizationStatus: .authorizedAlways)
+        let service = LocationService(
+            manager: manager,
+            backgroundRefreshStatusProvider: { .available },
+            alwaysServiceSessionFactory: { NSObject() },
+            tripActivitySessionFactory: { NSObject() }
+        )
+        service.prepareForForegroundUse()
+        XCTAssertFalse(manager.showsBackgroundLocationIndicator)
+
+        service.startMonitoring()
+        XCTAssertTrue(service.hasTripActivitySession)
+        XCTAssertTrue(manager.showsBackgroundLocationIndicator)
+
+        service.stopMonitoring()
+        XCTAssertFalse(service.hasTripActivitySession)
+        XCTAssertFalse(manager.showsBackgroundLocationIndicator)
+    }
+
+    func testTripActivitySessionIsNeverCreatedFromBackground() {
+        let manager = LocationManagerSpy(authorizationStatus: .authorizedAlways)
+        var created = 0
+        let service = LocationService(
+            manager: manager,
+            backgroundRefreshStatusProvider: { .available },
+            alwaysServiceSessionFactory: { NSObject() },
+            tripActivitySessionFactory: { created += 1; return NSObject() }
+        )
+        service.prepareForForegroundUse()
+        service.handleScenePhaseChanged(isBackground: true)
+
+        service.startMonitoring()
+        XCTAssertTrue(service.isMonitoring)
+        XCTAssertFalse(service.hasTripActivitySession)
+        XCTAssertEqual(created, 0)
+        XCTAssertTrue(manager.showsBackgroundLocationIndicator)
+    }
+
+    func testBackgroundTripArmsRelayRegionAndRemovesItAtStop() {
+        let manager = LocationManagerSpy(authorizationStatus: .authorizedAlways)
+        let service = LocationService(
+            manager: manager,
+            backgroundRefreshStatusProvider: { .available },
+            alwaysServiceSessionFactory: { NSObject() },
+            tripActivitySessionFactory: { NSObject() }
+        )
+        service.prepareForForegroundUse()
+        service.handleScenePhaseChanged(isBackground: true)
+        service.startMonitoring()
+
+        service.locationManager(CLLocationManager(), didUpdateLocations: [relayFix(46.8915)])
+        XCTAssertTrue(manager.monitoredRegions.contains { $0.identifier == "viim.tripRelay" })
+
+        // Moins de 100 m : la zone n'est pas deplacee.
+        let armCount = manager.actions.filter { $0 == .startRegion("viim.tripRelay") }.count
+        service.locationManager(CLLocationManager(), didUpdateLocations: [relayFix(46.8918)])
+        XCTAssertEqual(manager.actions.filter { $0 == .startRegion("viim.tripRelay") }.count, armCount)
+
+        // Plus de 100 m : la zone suit le vehicule.
+        service.locationManager(CLLocationManager(), didUpdateLocations: [relayFix(46.8935)])
+        XCTAssertEqual(manager.actions.filter { $0 == .startRegion("viim.tripRelay") }.count, armCount + 1)
+        XCTAssertEqual(manager.monitoredRegions.filter { $0.identifier == "viim.tripRelay" }.count, 1)
+
+        service.stopMonitoring()
+        XCTAssertFalse(manager.monitoredRegions.contains { $0.identifier == "viim.tripRelay" })
+    }
+
+    func testForegroundTripDoesNotArmRelayRegion() {
+        let manager = LocationManagerSpy(authorizationStatus: .authorizedAlways)
+        let service = LocationService(
+            manager: manager,
+            backgroundRefreshStatusProvider: { .available },
+            alwaysServiceSessionFactory: { NSObject() },
+            tripActivitySessionFactory: { NSObject() }
+        )
+        service.prepareForForegroundUse()
+        service.startMonitoring()
+        service.locationManager(CLLocationManager(), didUpdateLocations: [relayFix(46.8915)])
+        XCTAssertFalse(manager.monitoredRegions.contains { $0.identifier == "viim.tripRelay" })
+    }
+
 }
 
 private final class LocationManagerSpy: LocationManaging {
