@@ -360,6 +360,8 @@ final class TripRecorder: ObservableObject {
                 sampleCount: sampleCount
             )
         } catch {
+            // Reessayable dans le meme processus au prochain passage.
+            processedTripIDs.remove(tripId)
             recordCollectionHealthFailure(.activeTripJournalWrite)
             ViimDiagnostics.log("trip.recorder.cleanup.failed")
         }

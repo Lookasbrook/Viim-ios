@@ -1555,7 +1555,7 @@ final class LocationServiceTests: XCTestCase {
         XCTAssertFalse(manager.monitoredRegions.contains { $0.identifier == "viim.tripRelay" })
     }
 
-    func testRestoreRemovesOrphanRelayRegion() {
+    func testInheritedRelayRegionSurvivesRestoreAndItsExitRestartsDetection() {
         let manager = LocationManagerSpy(authorizationStatus: .authorizedAlways)
         manager.trackedRegions.insert(
             CLCircularRegion(center: CLLocationCoordinate2D(latitude: 46.89, longitude: -71.21), radius: 150, identifier: "viim.tripRelay")
@@ -1567,6 +1567,10 @@ final class LocationServiceTests: XCTestCase {
             tripActivitySessionFactory: { NSObject() }
         )
         service.restoreAutomaticTrackingSession()
+        let inherited = try! XCTUnwrap(manager.monitoredRegions.first { $0.identifier == "viim.tripRelay" })
+
+        service.locationManager(CLLocationManager(), didExitRegion: inherited)
+        XCTAssertTrue(service.isMonitoring)
         XCTAssertFalse(manager.monitoredRegions.contains { $0.identifier == "viim.tripRelay" })
     }
 
@@ -1582,16 +1586,23 @@ final class LocationServiceTests: XCTestCase {
         service.handleScenePhaseChanged(isBackground: true)
         service.startMonitoring()
 
-        service.locationManager(CLLocationManager(), didUpdateLocations: [relayFix(46.8915)])
+        // Verification sans trajet confirme : pas de zone relais.
+        service.locationManager(CLLocationManager(), didUpdateLocations: [relayFix(46.8800, at: Date().addingTimeInterval(-200))])
+        XCTAssertFalse(manager.monitoredRegions.contains { $0.identifier == "viim.tripRelay" })
+
+        driveUntilTripBegins(service)
+        XCTAssertEqual(service.tripPhase, .active)
         XCTAssertTrue(manager.monitoredRegions.contains { $0.identifier == "viim.tripRelay" })
 
         // Moins de 100 m : la zone n'est pas deplacee.
         let armCount = manager.actions.filter { $0 == .startRegion("viim.tripRelay") }.count
-        service.locationManager(CLLocationManager(), didUpdateLocations: [relayFix(46.8918)])
+        let relay = try! XCTUnwrap(manager.monitoredRegions.first { $0.identifier == "viim.tripRelay" } as? CLCircularRegion)
+        let base = relay.center.latitude
+        service.locationManager(CLLocationManager(), didUpdateLocations: [relayFix(base + 0.0003, at: Date().addingTimeInterval(1))])
         XCTAssertEqual(manager.actions.filter { $0 == .startRegion("viim.tripRelay") }.count, armCount)
 
         // Plus de 100 m : la zone suit le vehicule.
-        service.locationManager(CLLocationManager(), didUpdateLocations: [relayFix(46.8935)])
+        service.locationManager(CLLocationManager(), didUpdateLocations: [relayFix(base + 0.0025, at: Date().addingTimeInterval(12))])
         XCTAssertEqual(manager.actions.filter { $0 == .startRegion("viim.tripRelay") }.count, armCount + 1)
         XCTAssertEqual(manager.monitoredRegions.filter { $0.identifier == "viim.tripRelay" }.count, 1)
 
